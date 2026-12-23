@@ -4,11 +4,11 @@
 
 <!-- repomap:auto:start (tools/repomap.py — لا تعدّل يدوياً) -->
 ## Code index (auto)
-> 235 ملفاً · 34944 سطراً. للتفاصيل: Grep باسم الرمز ثم Read بنطاق أسطر، لا تقرأ الملفات الكبيرة كاملة.
+> 235 ملفاً · 34953 سطراً. للتفاصيل: Grep باسم الرمز ثم Read بنطاق أسطر، لا تقرأ الملفات الكبيرة كاملة.
 > الأكبر: package-lock.json 10702 · package-lock.json 1552 · 4.json 812 · 3.json 742 · 2.json 735 · 1.json 519 · DirectoryRepository.kt 361 · FirestoreRemoteStore.kt 356
 
 ### ./
-- CLAUDE.md (44)
+- CLAUDE.md (48)
 - README.md (64)
 - build.gradle.kts (10)
 - settings.gradle.kts (17)
@@ -310,6 +310,6 @@
 - media.md (7)
 - repo-map.md (51)
 ### tools/
-- repomap.py (146): files, symbols, build, main
+- repomap.py (151): files, symbols, build, main
 - ui_audit.py (107): kt_files, audit, top, render, main
 <!-- repomap:auto:end -->

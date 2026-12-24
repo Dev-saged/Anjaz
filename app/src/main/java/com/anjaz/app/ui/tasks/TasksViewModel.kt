@@ -122,7 +122,7 @@ class TasksViewModel @Inject constructor(
         return when (p.roleEnum) {
             com.anjaz.app.domain.Role.CENTRAL -> true
             com.anjaz.app.domain.Role.REGION_MANAGER, com.anjaz.app.domain.Role.REGION_ADMIN -> t.regionId == p.regionId
-            com.anjaz.app.domain.Role.SQUARE_MANAGER -> t.regionId == p.regionId && t.squareId == p.squareId && t.assigneeId != p.uid
+            com.anjaz.app.domain.Role.SQUARE_MANAGER -> t.regionId == p.regionId && p.leadsSquare(t.squareId) && t.assigneeId != p.uid
             com.anjaz.app.domain.Role.FIELD_STAFF -> false
         }
     }

@@ -32,7 +32,7 @@ class DirectoryRepository @Inject constructor(private val db: AnjazDatabase, pri
             when (p.roleEnum) {
                 Role.CENTRAL -> true
                 Role.REGION_MANAGER, Role.REGION_ADMIN -> it.regionId == p.regionId
-                else -> it.id == p.squareId
+                else -> it.id in p.squareIds
             }
         }
 
@@ -40,7 +40,7 @@ class DirectoryRepository @Inject constructor(private val db: AnjazDatabase, pri
             when (p.roleEnum) {
                 Role.CENTRAL -> true
                 Role.REGION_MANAGER, Role.REGION_ADMIN -> it.regionId == p.regionId
-                else -> it.squareId == p.squareId
+                else -> it.squareId in p.squareIds
             }
         }
     }
@@ -88,7 +88,7 @@ class DirectoryRepository @Inject constructor(private val db: AnjazDatabase, pri
 
     suspend fun createCamp(actor: Profile, squareId: String?, values: Map<String, String>): Outcome<String> {
         if (!canCreateCamp(actor)) return Outcome.Failure("ليس لديك صلاحية إضافة مخيم")
-        val square = (if (actor.roleEnum == Role.SQUARE_MANAGER) actor.squareId else squareId)?.let { db.directory().squareById(it) }
+        val square = (if (actor.roleEnum == Role.SQUARE_MANAGER) squareId?.takeIf(actor::leadsSquare) ?: actor.squareId else squareId)?.let { db.directory().squareById(it) }
             ?: return Outcome.Failure("اختر المربع")
         if (actor.roleEnum != Role.CENTRAL && square.regionId != actor.regionId) return Outcome.Failure("المربع خارج نطاقك")
         val errors = SchemaValidator.validate(Schemas.camp, values)

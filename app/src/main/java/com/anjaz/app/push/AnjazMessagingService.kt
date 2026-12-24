@@ -19,16 +19,7 @@ class AnjazMessagingService : FirebaseMessagingService() {
         val n = message.notification
         Notifications.show(
             applicationContext, (message.messageId ?: kind).hashCode(), n?.title.orEmpty().ifEmpty { "إنجاز" }, n?.body.orEmpty(),
-            high = kind == "sos", route = routeFor(kind, message.data["id"]),
+            high = kind == "sos", route = DeepLink.routeFor(kind, message.data["id"]),
         )
-    }
-
-    private fun routeFor(kind: String, id: String?): String? = when (kind) {
-        "sos" -> "sos"
-        "chat" -> id?.let { "room/$it" }
-        "task" -> "tasks"
-        "report" -> "reports"
-        "call" -> id?.let { "call/$it" }
-        else -> null
     }
 }

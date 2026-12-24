@@ -18,19 +18,26 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 
 class FirestoreRemoteStore : RemoteStore {
     private val fs get() = FirebaseFirestore.getInstance()
     override val enabled = true
 
+    /** بلا إنترنت حقيقي تنتظر Firestore بلا نهاية؛ المهلة تحوّلها إلى إعادة محاولة لاحقة. */
     private suspend fun <T> guard(block: suspend () -> T): T = try {
-        block()
+        kotlinx.coroutines.withTimeout(WRITE_TIMEOUT) { block() }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        throw java.io.IOException("انتهت مهلة الاتصال")
     } catch (e: FirebaseFirestoreException) {
         if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) throw RemoteDenied(e.message.orEmpty()) else throw e
     }
+
+    private suspend fun server(path: String) = guard { fs.document(path).get(com.google.firebase.firestore.Source.SERVER).await() }
+    override suspend fun exists(path: String): Boolean = server(path).exists()
+    override suspend fun field(path: String, name: String): Any? = server(path).get(name)
 
     override suspend fun createTask(task: TaskEntity) = guard {
         fs.collection("tasks").document(task.id).set(taskMap(task)).await()
@@ -71,7 +78,7 @@ class FirestoreRemoteStore : RemoteStore {
             when (profile.roleEnum) {
                 Role.CENTRAL -> add(col)
                 Role.REGION_MANAGER, Role.REGION_ADMIN -> add(col.whereEqualTo("regionId", profile.regionId))
-                Role.SQUARE_MANAGER -> add(col.whereEqualTo("regionId", profile.regionId).whereEqualTo("squareId", profile.squareId))
+                Role.SQUARE_MANAGER -> addAll(perSquare(col, profile))
                 Role.FIELD_STAFF -> {
                     if (profile.squareId != null) add(col.whereEqualTo("regionId", profile.regionId).whereEqualTo("squareId", profile.squareId).whereEqualTo("assigneeId", null))
                     profile.campId?.let { add(col.whereEqualTo("campId", it)) }
@@ -82,11 +89,19 @@ class FirestoreRemoteStore : RemoteStore {
         return union(queries) { d -> d.data?.let { taskFrom(d.id, it) } }
     }
 
+    /** استعلام لكل مربع في نطاق المدير (مربعه وفرعياته)، فتتحقق القواعد من كلٍّ على حدة. */
+    private fun perSquare(col: Query, profile: Profile): List<Query> =
+        profile.squareIds.map { col.whereEqualTo("regionId", profile.regionId).whereEqualTo("squareId", it) }
+
     /** يدمج عدة استعلامات في قائمة واحدة بلا تكرار؛ فشل استعلام واحد (صلاحية) لا يُسقط البقية. */
     private inline fun <reified T : Any> union(queries: List<Query>, crossinline map: (com.google.firebase.firestore.DocumentSnapshot) -> T?): Flow<List<T>> {
         val flows = queries.map { q ->
             snapshots(q) { snap -> snap.documents.mapNotNull { d -> map(d)?.let { d.id to it } } }
-                .catch { emit(emptyList()) }
+                .retryWhen { e, n ->
+                    if (e is kotlinx.coroutines.CancellationException) return@retryWhen false
+                    if (n == 0L) emit(emptyList())
+                    kotlinx.coroutines.delay((5_000L shl n.coerceAtMost(6).toInt()).coerceAtMost(300_000)); true
+                }
         }
         return kotlinx.coroutines.flow.combine(flows) { parts -> parts.toList().flatten().distinctBy { it.first }.map { it.second } }
     }
@@ -100,7 +115,7 @@ class FirestoreRemoteStore : RemoteStore {
                 Role.REGION_MANAGER, Role.REGION_ADMIN -> add(col.whereEqualTo("regionId", profile.regionId))
                 Role.SQUARE_MANAGER, Role.FIELD_STAFF -> {
                     add(col.whereEqualTo(com.google.firebase.firestore.FieldPath.documentId(), profile.uid))
-                    if (profile.squareId != null) add(col.whereEqualTo("regionId", profile.regionId).whereEqualTo("squareId", profile.squareId))
+                    addAll(perSquare(col, profile))
                     add(col.whereEqualTo("regionId", profile.regionId).whereIn("role", listOf("REGION_MANAGER", "REGION_ADMIN")))
                 }
             }
@@ -175,17 +190,16 @@ class FirestoreRemoteStore : RemoteStore {
 
     override fun camps(profile: Profile): Flow<List<CampEntity>> {
         val col = fs.collection("camps")
-        val q: Query = when (profile.roleEnum) {
-            Role.CENTRAL -> col
-            Role.REGION_MANAGER, Role.REGION_ADMIN -> col.whereEqualTo("regionId", profile.regionId ?: "-")
-            else -> col.whereEqualTo("regionId", profile.regionId ?: "-").whereEqualTo("squareId", profile.squareId ?: "-")
+        val queries: List<Query> = when (profile.roleEnum) {
+            Role.CENTRAL -> listOf(col)
+            Role.REGION_MANAGER, Role.REGION_ADMIN -> listOf(col.whereEqualTo("regionId", profile.regionId ?: "-"))
+            else -> perSquare(col, profile)
         }
-        return snapshots(q) { snap ->
-            snap.documents.mapNotNull { d ->
+        if (queries.isEmpty()) return kotlinx.coroutines.flow.emptyFlow()
+        return union(queries) { d ->
                 d.data?.let {
                     CampEntity(d.id, it["regionId"] as? String ?: "", it["squareId"] as? String ?: "", it["name"] as? String ?: "", it["managerName"] as? String, it["idNumber"] as? String, it["phone"] as? String, (it["updatedAt"] as? Number)?.toLong() ?: 0L, (it["deletedAt"] as? Number)?.toLong(), (it["families"] as? Number)?.toInt())
                 }
-            }
         }
     }
 
@@ -254,14 +268,13 @@ class FirestoreRemoteStore : RemoteStore {
 
     override fun sos(profile: Profile): Flow<List<SosEntity>> {
         val col = fs.collection("sos")
-        val q: Query = when (profile.roleEnum) {
-            Role.CENTRAL -> col
-            Role.REGION_MANAGER, Role.REGION_ADMIN -> col.whereEqualTo("regionId", profile.regionId)
-            Role.SQUARE_MANAGER -> col.whereEqualTo("regionId", profile.regionId).whereEqualTo("squareId", profile.squareId)
-            Role.FIELD_STAFF -> col.whereEqualTo("senderId", profile.uid)
+        val queries: List<Query> = when (profile.roleEnum) {
+            Role.CENTRAL -> listOf(col)
+            Role.REGION_MANAGER, Role.REGION_ADMIN -> listOf(col.whereEqualTo("regionId", profile.regionId))
+            Role.SQUARE_MANAGER -> perSquare(col, profile) + col.whereEqualTo("senderId", profile.uid)
+            Role.FIELD_STAFF -> listOf(col.whereEqualTo("senderId", profile.uid))
         }
-        return snapshots(q) { snap ->
-            snap.documents.mapNotNull { d ->
+        return union(queries) { d ->
                 d.data?.let {
                     SosEntity(
                         id = d.id, senderId = it["senderId"] as? String ?: "", senderName = it["senderName"] as? String ?: "",
@@ -271,7 +284,6 @@ class FirestoreRemoteStore : RemoteStore {
                         createdAt = (it["createdAt"] as? Number)?.toLong() ?: 0L, updatedAt = (it["updatedAt"] as? Number)?.toLong() ?: 0L,
                     )
                 }
-            }
         }
     }
 
@@ -335,6 +347,8 @@ class FirestoreRemoteStore : RemoteStore {
     }
 
     companion object {
+        private const val WRITE_TIMEOUT = 25_000L
+
         fun taskMap(t: TaskEntity): Map<String, Any?> = mapOf(
             "title" to t.title, "description" to t.description, "priority" to t.priority, "status" to t.status,
             "regionId" to t.regionId, "squareId" to t.squareId, "assigneeId" to t.assigneeId, "createdBy" to t.createdBy,

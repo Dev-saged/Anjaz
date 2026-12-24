@@ -227,6 +227,28 @@ test('التصعيد والتذكير مرة واحدة فقط', async () => {
   assert.deepEqual([r2.escalated, r2.reminded], [0, 0]);
 });
 
+test('التصعيد يتجاهل المحذوف، والتذكير يصل لأفراد المربع حين لا مكلَّف', async () => {
+  const w = await world(users);
+  for (const u of ['smA1', 'staffA1', 'staffA2']) w.put(`devices/${u}`, { token: `tok-${u}` });
+  w.put('tasks/trashed', { title: 'محذوفة', status: 'NEW', regionId: 'A', squareId: 'A1', assigneeId: null, deadline: NOW - 1000, deletedAt: NOW - 5 });
+  w.put('tasks/group', { title: 'للمربع', status: 'NEW', regionId: 'A', squareId: 'A1', assigneeId: null, deadline: NOW + 60_000 });
+  const r = await escalate(w.env, w.fetch, NOW);
+  assert.deepEqual([r.escalated, r.reminded], [0, 1]);
+  assert.deepEqual(w.calls.fcm.map((m) => m.token).sort(), ['tok-smA1', 'tok-staffA1']);
+});
+
+test('مدير المربع الرئيسي يدير أفراد مربعه الفرعي ويصله نداؤهم', async () => {
+  const w = await world({ ...users, sub: { role: 'FIELD_STAFF', regionId: 'A', squareId: 'A1x' } });
+  w.put('squares/A1x', { regionId: 'A', name: 'فرعي', parentId: 'A1' });
+  w.put('devices/smA1', { token: 'tok-smA1' });
+  assert.equal((await w.call(handle, 'smA1', 'POST', '/v1/users/sub/active', { active: false })).status, 200);
+  assert.equal((await w.call(handle, 'smA1', 'POST', '/v1/users/staffA2/active', { active: false })).status, 403);
+  await w.put('users/sub', { ...users.staffA1, squareId: 'A1x', active: true });
+  w.put('sos/s1', { senderId: 'sub', regionId: 'A', squareId: 'A1x', status: 'OPEN' });
+  assert.equal((await w.call(handle, 'sub', 'POST', '/v1/notify', { kind: 'sos', id: 's1' })).status, 200);
+  assert.ok(w.calls.fcm.some((m) => m.token === 'tok-smA1'));
+});
+
 test('سلة المهملات: الإزالة الفعلية بعد 30 يوماً مع المجموعات الفرعية', async () => {
   const w = await world({});
   await w.put('tasks/old', { title: 'قديمة', deletedAt: NOW - RETENTION_MS - 1 });

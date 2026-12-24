@@ -23,14 +23,24 @@ export async function sendFcm(env, fs, uids, { title, body, kind, id, high = fal
   return results.filter(Boolean).length;
 }
 
-// مدراء النطاق: مدير/إداري المنطقة + مدير المربع + المركز
+// أفراد مربع أو مخيم لمهمة بلا مكلَّف محدد
+export async function groupOf(fs, t) {
+  const people = t.campId
+    ? await fs.query('users', [['campId', 'EQUAL', t.campId]])
+    : t.squareId ? await fs.query('users', [['squareId', 'EQUAL', t.squareId]]) : [];
+  const managers = t.campId && t.squareId ? (await fs.query('users', [['squareId', 'EQUAL', t.squareId]])).filter((u) => u.role === 'SQUARE_MANAGER') : [];
+  return [...new Set([...people, ...managers].filter((u) => u.active && !u.deleted && u.regionId === t.regionId).map((u) => u.id))];
+}
+
+// مدراء النطاق: مدير/إداري المنطقة + مدير المربع ومدير مربعه الرئيسي + المركز
 export async function leadsFor(fs, regionId, squareId) {
+  const parentId = squareId ? (await fs.get(`squares/${squareId}`))?.parentId ?? null : null;
   const [region, central] = await Promise.all([
     fs.query('users', [['regionId', 'EQUAL', regionId]]),
     fs.query('users', [['role', 'EQUAL', 'CENTRAL']]),
   ]);
   return [...region, ...central]
-    .filter((u) => isLead(u) && (u.role !== 'SQUARE_MANAGER' || u.squareId === squareId))
+    .filter((u) => isLead(u) && (u.role !== 'SQUARE_MANAGER' || (squareId != null && (u.squareId === squareId || (parentId != null && u.squareId === parentId)))))
     .map((u) => u.id);
 }
 
@@ -47,14 +57,7 @@ export async function targetsFor(fs, actorId, actor, kind, id) {
     let targets = [t.assigneeId, t.createdBy];
     if (!t.assigneeId) {
       // مهمة لمربع أو مخيم: تصل لمدير المربع وأفراده (أو المرتبطين بالمخيم)
-      const people = t.campId
-        ? await fs.query('users', [['campId', 'EQUAL', t.campId]])
-        : t.squareId ? await fs.query('users', [['squareId', 'EQUAL', t.squareId]]) : [];
-      targets = targets.concat(people.filter((u) => u.active && !u.deleted && u.regionId === t.regionId).map((u) => u.id));
-      if (t.campId && t.squareId) {
-        const managers = await fs.query('users', [['squareId', 'EQUAL', t.squareId]]);
-        targets = targets.concat(managers.filter((u) => u.role === 'SQUARE_MANAGER' && u.active).map((u) => u.id));
-      }
+      targets = targets.concat(await groupOf(fs, t));
     }
     const uids = targets.filter((u) => u && u !== actorId);
     const fresh = t.status === 'NEW' && t.createdBy === actorId;

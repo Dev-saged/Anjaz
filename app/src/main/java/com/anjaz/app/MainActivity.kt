@@ -37,7 +37,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        DeepLink.pending.value = intent?.getStringExtra("route")
+        if (savedInstanceState == null) DeepLink.pending.value = DeepLink.from(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -72,7 +72,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        DeepLink.pending.value = intent.getStringExtra("route")
+        setIntent(intent)
+        DeepLink.pending.value = DeepLink.from(intent)
         handleUpdateIntent(intent)
     }
 }

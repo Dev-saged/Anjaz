@@ -76,7 +76,7 @@ class SchemaValidatorTest {
         val sq = mapOf("name" to "مربع", "idNumber" to "12a", "phone" to "x1")
         val e = SchemaValidator.validate(Schemas.square, sq)
         assertTrue(e.containsKey("idNumber") && e.containsKey("phone"))
-        assertTrue(SchemaValidator.validate(Schemas.square, mapOf("name" to "م", "phone" to "+970 599 123456")).isEmpty())
+        assertTrue(SchemaValidator.validate(Schemas.square, mapOf("name" to "م", "managerName" to "سامي", "phone" to "+970 599 123456")).isEmpty())
     }
 
     @Test fun sanitizeStripsControlAndCollapsesSpaces() =

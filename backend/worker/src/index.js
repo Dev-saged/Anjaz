@@ -38,6 +38,10 @@ const str = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length
 async function profile(fs, uid) {
   const p = await fs.get(`users/${uid}`);
   if (!isActive(p)) throw new HttpError(403, 'الحساب غير مفعّل');
+  if (p.role === 'SQUARE_MANAGER' && p.squareId) {
+    const subs = await fs.query('squares', [['parentId', 'EQUAL', p.squareId]]);
+    p.subSquares = subs.filter((s) => !s.deletedAt && s.regionId === p.regionId).map((s) => s.id);
+  }
   return p;
 }
 

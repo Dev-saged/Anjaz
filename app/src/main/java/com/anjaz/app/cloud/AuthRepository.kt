@@ -26,8 +26,12 @@ class CloudState @Inject constructor(@ApplicationContext private val context: Co
 class AuthRepository @Inject constructor(
     private val cloud: CloudState,
     private val store: SessionStore,
+    private val local: com.anjaz.app.data.LocalData,
 ) {
     val session: Flow<Profile?> = store.profile
+
+    /** سبب إنهاء الجلسة من جهة الإدارة، يظهر في شاشة الدخول. */
+    val notice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     suspend fun restore(): Profile? {
         val cached = store.profile.first()
@@ -64,7 +68,10 @@ class AuthRepository @Inject constructor(
                 displayName = doc.getString("displayName") ?: user, role = doc.getString("role") ?: "FIELD_STAFF",
                 regionId = doc.getString("regionId"), squareId = doc.getString("squareId"), campId = doc.getString("campId"),
             )
+            // هاتف مشترك: لا يرى المستخدم الجديد بيانات سابقه ولا تُرسل عملياته باسمه
+            if (store.lastUid() != uid) local.wipe()
             store.save(profile)
+            notice.value = null
             Outcome.Ok(profile)
         } catch (e: FirebaseAuthInvalidUserException) {
             Outcome.Failure("بيانات الدخول غير صحيحة")
@@ -75,10 +82,17 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    suspend fun signOut() {
-        if (cloud.available) FirebaseAuth.getInstance().signOut()
+    suspend fun signOut(reason: String? = null) {
+        if (cloud.available) {
+            // الهاتف لا يستقبل إشعارات الحساب بعد الخروج منه
+            if (FirebaseAuth.getInstance().currentUser != null) com.anjaz.app.push.DeviceTokens.forget()
+            FirebaseAuth.getInstance().signOut()
+        }
+        notice.value = reason
         store.clear()
     }
+
+    suspend fun unsynced(): Int = local.unsynced()
 
     private fun localProfile() = Profile("local-admin", "admin", "المدير", "CENTRAL")
 }

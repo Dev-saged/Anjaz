@@ -1,5 +1,5 @@
 import { Firestore } from './firestore.js';
-import { leadsFor, sendFcm } from './notify.js';
+import { groupOf, leadsFor, sendFcm } from './notify.js';
 
 const OPEN = ['NEW', 'SEEN', 'IN_PROGRESS', 'AWAITING_REVIEW'];
 const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
@@ -26,10 +26,10 @@ export async function runRecurring(env, fetchFn = (...a) => fetch(...a), now = D
     await fs.patch(`templates/${t.id}`, { lastDay: lt.day });
     const id = await fs.add('tasks', {
       title: String(t.title).slice(0, 120), description: String(t.description || '').slice(0, 1000), priority: t.priority || 'NORMAL',
-      status: 'NEW', createdBy: t.createdBy, regionId: t.regionId ?? null, squareId: t.squareId ?? null, assigneeId: t.assigneeId ?? null,
+      status: 'NEW', createdBy: t.createdBy, createdByName: (await fs.get(`users/${t.createdBy}`))?.displayName ?? null, regionId: t.regionId ?? null, squareId: t.squareId ?? null, assigneeId: t.assigneeId ?? null, campId: null, deletedAt: null,
       deadline: now + (23 - lt.hour) * 3_600_000 + 59 * 60_000, createdAt: now, updatedAt: now, recurringId: t.id,
     });
-    if (t.assigneeId) await sendFcm(env, fs, [t.assigneeId], { title: 'مهمة متكررة جديدة', body: String(t.title).slice(0, 80), kind: 'task', id }, fetchFn);
+    await sendFcm(env, fs, t.assigneeId ? [t.assigneeId] : (await groupOf(fs, t)).filter((u) => u !== t.createdBy), { title: 'مهمة متكررة جديدة', body: String(t.title).slice(0, 80), kind: 'task', id }, fetchFn);
     created++;
   }
   return { created, scanned: templates.length };
@@ -43,7 +43,7 @@ export async function weeklyReport(env, fetchFn = (...a) => fetch(...a), now = D
   const regions = await fs.listAll('regions');
   let sent = 0;
   for (const r of regions) {
-    const tasks = await fs.query('tasks', [['regionId', 'EQUAL', r.id]]);
+    const tasks = (await fs.query('tasks', [['regionId', 'EQUAL', r.id]])).filter((t) => !t.deletedAt);
     const created = tasks.filter((t) => t.createdAt >= since).length;
     const done = tasks.filter((t) => t.status === 'APPROVED' && t.updatedAt >= since).length;
     const overdue = tasks.filter((t) => OPEN.includes(t.status) && typeof t.deadline === 'number' && t.deadline < now).length;

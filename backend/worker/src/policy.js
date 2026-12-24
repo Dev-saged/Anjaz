@@ -10,12 +10,18 @@ export function validPassword(p) { return typeof p === 'string' && p.length >= 6
 export function isActive(p) { return !!p && p.active === true && p.role in RANK; }
 export function isLead(p) { return isActive(p) && p.role !== 'FIELD_STAFF'; }
 
+// مربع المدير ومربعاته الفرعية (subSquares تُحمَّل مع الطلب)
+export function leadsSquare(p, squareId) {
+  return p.role === 'SQUARE_MANAGER' && p.squareId != null && squareId != null
+    && (p.squareId === squareId || (p.subSquares ?? []).includes(squareId));
+}
+
 // نطاق الإدارة: المركزي كل شيء، مدير/إداري المنطقة منطقته، مدير المربع مربعه
 export function inScope(actor, target) {
   if (!isActive(actor)) return false;
   if (actor.role === 'CENTRAL') return true;
   if (actor.regionId == null || actor.regionId !== target.regionId) return false;
-  if (actor.role === 'SQUARE_MANAGER') return actor.squareId != null && actor.squareId === target.squareId;
+  if (actor.role === 'SQUARE_MANAGER') return leadsSquare(actor, target.squareId);
   return true;
 }
 
@@ -44,7 +50,7 @@ export function taskReader(p, task, uid) {
   if (task.assigneeId === uid || task.createdBy === uid) return true;
   if (p.regionId !== task.regionId) return false;
   if (p.role === 'REGION_MANAGER' || p.role === 'REGION_ADMIN') return true;
-  if (p.role === 'SQUARE_MANAGER' && p.squareId === task.squareId) return true;
+  if (leadsSquare(p, task.squareId)) return true;
   // مهام المربع غير المسندة لشخص، ومهام المخيم لمن يرتبط به
   return (!task.assigneeId && p.squareId != null && p.squareId === task.squareId) || (task.campId != null && p.campId === task.campId);
 }

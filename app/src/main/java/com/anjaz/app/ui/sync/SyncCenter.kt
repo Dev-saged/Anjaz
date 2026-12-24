@@ -36,20 +36,20 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class SyncCenterViewModel @Inject constructor(private val db: AnjazDatabase, private val sched: SyncScheduler) : ViewModel() {
+class SyncCenterViewModel @Inject constructor(private val db: AnjazDatabase, private val sched: SyncScheduler, private val engine: com.anjaz.app.sync.SyncEngine) : ViewModel() {
     val items = db.outbox().observeOpen().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun retryAll() = viewModelScope.launch { db.outbox().retryAll(); sched.kick() }
     fun retry(key: String) = viewModelScope.launch { db.outbox().retry(key); sched.kick() }
-    fun discard(key: String) = viewModelScope.launch { db.outbox().discard(key) }
+    fun discard(key: String) = viewModelScope.launch { engine.discard(key) }
 }
 
 private fun title(o: OutboxEntity): String {
     val what = when (o.entity) {
-        "task" -> "مهمة"; "message" -> "رسالة"; "sos" -> "نداء استغاثة"; "region" -> "منطقة"; "square" -> "ساحة"; "camp" -> "مخيم"; "room" -> "محادثة"; "user" -> "حساب"; else -> o.entity
+        "task" -> "مهمة"; "message" -> "رسالة"; "sos" -> "نداء استغاثة"; "region" -> "منطقة"; "square" -> "مربع"; "camp" -> "مخيم"; "room" -> "محادثة"; "user" -> "حساب"; else -> o.entity
     }
     val act = when (o.op) {
-        "create" -> "إنشاء"; "send" -> "إرسال"; "read" -> "قراءة"; "status" -> "تغيير حالة"; "update" -> "تعديل"; else -> o.op
+        "create" -> "إنشاء"; "send" -> "إرسال"; "read" -> "قراءة"; "status" -> "تغيير حالة"; "update" -> "تعديل"; "delete" -> "حذف"; "restore" -> "استرجاع"; "purge" -> "حذف نهائي لـ"; "unsend" -> "حذف"; else -> o.op
     }
     return "$act $what"
 }
@@ -58,7 +58,7 @@ private fun reason(o: OutboxEntity): String = when (o.state) {
     OutboxState.LOCAL -> "بانتظار الإرسال، يُرسل تلقائياً عند توفر الإنترنت"
     OutboxState.SENDING -> "جارٍ الإرسال الآن"
     OutboxState.FAILED -> "تعذّر الإرسال وسيعيد التطبيق المحاولة تلقائياً"
-    else -> "رفضها الخادم أو القواعد: ${o.lastError.orEmpty().take(80)}"
+    else -> "رفضها الخادم: ربما تغيّرت صلاحيتك أو حالتها. أعد المحاولة، أو تجاهلها لتعود لنسخة الخادم"
 }
 
 /** مركز المزامنة: يشرح كل عملية معلّقة ولماذا، ويتيح إعادة المحاولة أو التجاهل بدل رقم غامض. */

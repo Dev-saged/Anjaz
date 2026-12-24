@@ -21,5 +21,12 @@ class DeviceTokens @Inject constructor(private val cloud: CloudState) {
             FirebaseFirestore.getInstance().collection("devices").document(uid)
                 .set(mapOf("token" to token, "updatedAt" to System.currentTimeMillis())).await()
         }
+
+        /** بلا اتصال لا ينتظر الخروجُ الشبكة؛ إبطال الرمز نفسه يكفي حين يعود الاتصال. */
+        suspend fun forget() {
+            val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+            runCatching { kotlinx.coroutines.withTimeoutOrNull(4_000) { FirebaseFirestore.getInstance().collection("devices").document(uid).delete().await() } }
+            runCatching { kotlinx.coroutines.withTimeoutOrNull(4_000) { FirebaseMessaging.getInstance().deleteToken().await() } }
+        }
     }
 }

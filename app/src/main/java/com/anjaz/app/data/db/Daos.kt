@@ -107,6 +107,9 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE state <> 'SYNCED' AND payload LIKE '%' || :id || '%'")
     suspend fun unsyncedFor(id: String): Int
 
+    @Query("SELECT * FROM outbox WHERE id = :key")
+    suspend fun byKey(key: String): OutboxEntity?
+
     @Query("UPDATE outbox SET state = 'FAILED' WHERE state = 'SENDING'")
     suspend fun recoverSending()
 

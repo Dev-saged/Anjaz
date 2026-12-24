@@ -1,5 +1,6 @@
 package com.anjaz.app.sync
 
+import androidx.room.withTransaction
 import com.anjaz.app.data.Trash
 import com.anjaz.app.data.Clock
 import com.anjaz.app.data.Outbox
@@ -18,8 +19,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 data class PushResult(val sent: Int, val retryLater: Boolean)
@@ -37,8 +45,22 @@ class SyncEngine @Inject constructor(
 
     val enabled: Boolean get() = remote.enabled
 
-    suspend fun pushPending(): PushResult {
-        if (!remote.enabled) return PushResult(0, false)
+    private val pushing = Mutex()
+    private val _revoked = MutableStateFlow<String?>(null)
+    private val _resync = MutableStateFlow(0)
+
+    /** uid حساب أوقفته الإدارة أو حذفته: تُغلق جلسته. */
+    val revoked: StateFlow<String?> = _revoked
+
+    /** يتغيّر حين يلزم إعادة الاستماع من جديد (بعد تجاهل عملية مرفوضة مثلاً). */
+    val resync: StateFlow<Int> = _resync
+
+    /** جولة إرسال واحدة في كل لحظة، ولا إرسال بلا جلسة مفتوحة. */
+    suspend fun pushPending(): PushResult = pushing.withLock {
+        if (!remote.enabled || (session != null && session.profile.first() == null)) PushResult(0, false) else pushAll()
+    }
+
+    private suspend fun pushAll(): PushResult {
         db.outbox().recoverSending()
         var sent = 0
         var retry = false
@@ -47,7 +69,8 @@ class SyncEngine @Inject constructor(
             val scope = scopeOf(op)
             if ((scope ?: waitsOn(op)) in blocked) { retry = true; continue }
             db.outbox().mark(op.idempotencyKey, OutboxState.SENDING, 0, null, null)
-            val result = runCatching { dispatch(op) }
+            val result = runCatching { dispatch(op) }.recoverCatching { e -> if (e is RemoteDenied && landed(op)) Unit else throw e }
+            (result.exceptionOrNull() as? kotlinx.coroutines.CancellationException)?.let { throw it }
             if (result.isSuccess) {
                 db.outbox().mark(op.idempotencyKey, OutboxState.SYNCED, 1, null, clock.now())
                 sent++
@@ -74,6 +97,56 @@ class SyncEngine @Inject constructor(
     }
 
     private fun waitsOn(op: OutboxEntity): String? = if (op.entity == "message") Outbox.parse(op.payload).roomId?.let { "room:$it" } else null
+
+    /** وصلت الكتابة سابقاً وضاع تأكيدها: إعادة الإرسال تُرفض لكن الخادم يحمل النتيجة نفسها. */
+    private suspend fun landed(op: OutboxEntity): Boolean = runCatching {
+        when (op.entity) {
+            "task" -> {
+                val p = json.decodeFromString<TaskOpPayload>(op.payload)
+                val ok = when (op.op) {
+                    "create" -> remote.exists("tasks/${p.taskId}")
+                    "status" -> remote.field("tasks/${p.taskId}", "status") == p.status
+                    else -> false
+                }
+                if (ok) p.eventId?.let { id ->
+                    if (!remote.exists("tasks/${p.taskId}/events/$id")) db.taskEvents().byId(id)?.let { remote.appendEvent(it) }
+                }
+                ok
+            }
+            "sos" -> Outbox.parse(op.payload).let { p ->
+                if (op.op == "create") remote.exists("sos/${p.id}") else p.status != null && remote.field("sos/${p.id}", "status") == p.status
+            }
+            "room" -> remote.exists("rooms/${Outbox.parse(op.payload).id}")
+            "message" -> Outbox.parse(op.payload).let { p ->
+                val path = "rooms/${p.roomId}/messages/${p.id}"
+                when (op.op) {
+                    "send" -> remote.exists(path).also { if (it) db.chat().setState(p.id, MessageState.SENT) }
+                    "unsend" -> remote.field(path, "type") == "deleted"
+                    else -> true // إيصال قراءة: لا يستحق تنبيهاً
+                }
+            }
+            else -> false
+        }
+    }.getOrDefault(false)
+
+    /** تجاهل عملية مرفوضة: ما لم يصل الخادم يُزال محلياً، وما اختلف عنه يعود لنسخته. */
+    suspend fun discard(key: String) {
+        val op = db.outbox().byKey(key) ?: return
+        db.withTransaction {
+            db.outbox().discard(key)
+            if (op.entity == "task") {
+                val p = json.decodeFromString<TaskOpPayload>(op.payload)
+                if (op.op == "create") db.tasks().remove(p.taskId) else db.tasks().byId(p.taskId)?.let { db.tasks().update(it.copy(updatedAt = 0)) }
+            }
+        }
+        _resync.value++
+    }
+
+    /** المستمع لا يموت مع أول خطأ: يعيد المحاولة بفاصل يتزايد حتى دقيقة. */
+    private fun <T> Flow<T>.resilient(): Flow<T> = retryWhen { e, n ->
+        if (e is kotlinx.coroutines.CancellationException) false
+        else { delay((2_000L shl n.coerceAtMost(5).toInt()).coerceAtMost(60_000)); true }
+    }
 
     private suspend fun markMessageFailed(op: OutboxEntity) {
         if (op.entity == "message" && op.op == "send") db.chat().setState(Outbox.parse(op.payload).id, MessageState.FAILED)
@@ -128,14 +201,14 @@ class SyncEngine @Inject constructor(
         }
     }
 
-    suspend fun applySos(list: List<SosEntity>) {
+    suspend fun applySos(list: List<SosEntity>) = db.withTransaction {
         list.forEach { r ->
             val local = db.sos().byId(r.id)
             if (local == null || (db.outbox().unsyncedFor(r.id) == 0 && r.updatedAt >= local.updatedAt)) db.sos().upsert(r)
         }
     }
 
-    suspend fun applyRooms(list: List<RoomEntity>) {
+    suspend fun applyRooms(list: List<RoomEntity>) = db.withTransaction {
         list.forEach { r ->
             val local = db.chat().roomById(r.id)
             val name = local?.name?.ifEmpty { r.name } ?: r.name
@@ -143,31 +216,34 @@ class SyncEngine @Inject constructor(
         }
     }
 
-    suspend fun applyMessages(list: List<MessageEntity>) {
+    suspend fun applyMessages(list: List<MessageEntity>) = db.withTransaction {
         list.forEach { r ->
             val local = db.chat().messageById(r.id)
+            // حذفها صاحبها هنا ولم يصل الحذف بعد: لا يعود نصها
+            if (local?.type == "deleted" && r.type != "deleted") return@forEach
             val merged = ((local?.readBy.orEmpty().csv()) + r.readBy.csv()).distinct().joinToString(",")
             val keep = if (local != null && local.mediaId.isNotEmpty()) {
                 r.copy(localPath = local.localPath, mediaState = local.mediaState, transcript = local.transcript)
             } else r
-            db.chat().upsertMessage(keep.copy(readBy = merged, state = MessageState.SENT))
+            val next = keep.copy(readBy = merged, state = MessageState.SENT)
+            if (next != local) db.chat().upsertMessage(next)
             db.chat().touchRoom(r.roomId, com.anjaz.app.media.previewOf(r), r.createdAt)
         }
     }
 
     fun listenRoom(scope: CoroutineScope, roomId: String): Job? {
         if (!remote.enabled) return null
-        return scope.launch { remote.messages(roomId).catch { }.collect { applyMessages(it) } }
+        return scope.launch { remote.messages(roomId).resilient().collect { applyMessages(it) } }
     }
 
-    suspend fun applyEvents(list: List<com.anjaz.app.data.db.TaskEventEntity>) = list.forEach { db.taskEvents().insert(it) }
+    suspend fun applyEvents(list: List<com.anjaz.app.data.db.TaskEventEntity>) = db.withTransaction { list.forEach { db.taskEvents().insert(it) } }
 
     fun listenTask(scope: CoroutineScope, taskId: String): Job? {
         if (!remote.enabled) return null
-        return scope.launch { remote.events(taskId).catch { }.collect { applyEvents(it) } }
+        return scope.launch { remote.events(taskId).resilient().collect { applyEvents(it) } }
     }
 
-    suspend fun applyTasks(remoteTasks: List<TaskEntity>) {
+    suspend fun applyTasks(remoteTasks: List<TaskEntity>) = db.withTransaction {
         remoteTasks.forEach { r ->
             val local = db.tasks().byId(r.id)
             val pending = local != null && db.outbox().unsyncedFor(r.id) > 0
@@ -206,24 +282,34 @@ class SyncEngine @Inject constructor(
     /** إن غيّر المدير دور المستخدم أو مربعه أو مخيمه تتحدّث جلسته فيُعاد الاستماع بالنطاق الصحيح. */
     private suspend fun refreshMe(p: Profile, users: List<com.anjaz.app.data.db.UserEntity>) {
         val me = users.firstOrNull { it.id == p.uid } ?: return
-        val next = p.copy(displayName = me.displayName, role = me.role, regionId = me.regionId, squareId = me.squareId, campId = me.campId)
-        if (next != p) session?.save(next)
+        if (!me.active || me.deleted) { _revoked.value = p.uid; return }
+        session?.update(p.uid) { it.copy(displayName = me.displayName, role = me.role, regionId = me.regionId, squareId = me.squareId, campId = me.campId) }
+    }
+
+    /** مدير المربع يدير مربعاته الفرعية أيضاً؛ تغيّرها يوسّع نطاق الاستماع. */
+    private suspend fun refreshSubs(p: Profile) {
+        if (p.roleEnum != com.anjaz.app.domain.Role.SQUARE_MANAGER || p.squareId == null) return
+        val subs = db.directory().allSquares().filter { it.parentId == p.squareId && it.deletedAt == null }.map { it.id }.sorted()
+        if (subs != p.subSquares) session?.update(p.uid) { if (it.squareId == p.squareId) it.copy(subSquares = subs) else it }
     }
 
     suspend fun applyUsers(users: List<com.anjaz.app.data.db.UserEntity>) {
-        users.forEach { db.directory().upsertUser(it) }
+        val known = db.directory().allUsers().associateBy { it.id }
+        val changed = users.filter { known[it.id] != it }
+        if (changed.isNotEmpty()) db.withTransaction { changed.forEach { db.directory().upsertUser(it) } }
     }
 
     fun listen(scope: CoroutineScope, profile: Profile): List<Job> {
         if (!remote.enabled) return emptyList()
+        _revoked.value = null
         return listOf(
-            scope.launch { remote.tasks(profile).catch { }.collect { applyTasks(it) } },
-            scope.launch { remote.users(profile).catch { }.collect { applyUsers(it); refreshMe(profile, it) } },
-            scope.launch { remote.regions(profile).catch { }.collect { r -> r.forEach { applyRegion(it) } } },
-            scope.launch { remote.squares(profile).catch { }.collect { r -> r.forEach { applySquare(it) } } },
-            scope.launch { remote.camps(profile).catch { }.collect { r -> r.forEach { applyCamp(it) } } },
-            scope.launch { remote.sos(profile).catch { }.collect { applySos(it) } },
-            scope.launch { remote.rooms(profile).catch { }.collect { applyRooms(it) } },
+            scope.launch { remote.tasks(profile).resilient().collect { applyTasks(it) } },
+            scope.launch { remote.users(profile).resilient().collect { applyUsers(it); refreshMe(profile, it) } },
+            scope.launch { remote.regions(profile).resilient().collect { r -> db.withTransaction { r.forEach { applyRegion(it) } } } },
+            scope.launch { remote.squares(profile).resilient().collect { r -> db.withTransaction { r.forEach { applySquare(it) } }; refreshSubs(profile) } },
+            scope.launch { remote.camps(profile).resilient().collect { r -> db.withTransaction { r.forEach { applyCamp(it) } } } },
+            scope.launch { remote.sos(profile).resilient().collect { applySos(it) } },
+            scope.launch { remote.rooms(profile).resilient().collect { applyRooms(it) } },
         )
     }
 

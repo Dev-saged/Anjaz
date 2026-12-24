@@ -92,6 +92,32 @@ class AuthRepository @Inject constructor(
         store.clear()
     }
 
+    /** يغيّر المستخدم كلمة مروره بنفسه بعد إثبات الحالية. */
+    suspend fun changePassword(current: String, new: String): Outcome<Unit> {
+        if (!cloud.available) return Outcome.Failure("لم يُربط الخادم بعد")
+        val user = FirebaseAuth.getInstance().currentUser ?: return Outcome.Failure("سجّل الدخول من جديد")
+        val email = user.email ?: return Outcome.Failure("سجّل الدخول من جديد")
+        val u = com.anjaz.app.domain.Username
+        val clean = u.cleanSecret(new)
+        if (clean.isEmpty()) return Outcome.Failure("اكتب كلمة المرور الجديدة")
+        return try {
+            var proven = false
+            for (p in listOf(u.authPassword(u.cleanSecret(current)), current).distinct()) {
+                try { user.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, p)).await(); proven = true; break }
+                catch (e: FirebaseAuthInvalidCredentialsException) { continue }
+            }
+            if (!proven) return Outcome.Failure("كلمة المرور الحالية غير صحيحة")
+            user.updatePassword(u.authPassword(clean)).await()
+            Outcome.Ok(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: com.google.firebase.FirebaseTooManyRequestsException) {
+            Outcome.Failure("محاولات كثيرة؛ انتظر قليلاً ثم أعد المحاولة")
+        } catch (e: Exception) {
+            Outcome.Failure("تحقق من الاتصال بالإنترنت وأعد المحاولة")
+        }
+    }
+
     suspend fun unsynced(): Int = local.unsynced()
 
     private fun localProfile() = Profile("local-admin", "admin", "المدير", "CENTRAL")

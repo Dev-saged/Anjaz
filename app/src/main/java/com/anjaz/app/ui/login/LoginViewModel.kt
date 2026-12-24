@@ -46,6 +46,8 @@ class AppSessionViewModel @Inject constructor(private val auth: AuthRepository) 
 
     fun countUnsynced() { viewModelScope.launch { unsynced.value = auth.unsynced() } }
 
+    suspend fun changePassword(current: String, new: String) = auth.changePassword(current, new)
+
     val leaving = MutableStateFlow(false)
 
     fun signOut() {

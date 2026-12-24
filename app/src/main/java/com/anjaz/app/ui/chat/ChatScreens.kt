@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,25 +75,36 @@ fun ChatListScreen(onOpenRoom: (String) -> Unit, vm: ChatListViewModel = hiltVie
     var groupMode by remember { mutableStateOf(false) }
     val canGroup by vm.canCreateGroup.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val entrance = com.anjaz.app.ui.components.rememberEntrance()
     Column(Modifier.fillMaxSize().background(c.surface).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle("المحادثات")
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(c.card).clickable { picker = true }.semantics { contentDescription = "محادثة جديدة" },
+                Modifier.size(48.dp).clip(CircleShape).background(c.card).clickable { picker = true }.semantics { contentDescription = "محادثة جديدة" },
                 contentAlignment = Alignment.Center,
             ) { AnjazIcon(AnjazIcons.Plus, c.ink) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 4.dp, 18.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (rooms.isEmpty()) item { EmptyState(AnjazIcons.Chat, "لا توجد محادثات بعد", "ابدأ محادثة مع أحد زملائك من زر +") }
-            items(rooms, key = { it.id }) { r ->
-                AnjazCard(Modifier.fillMaxWidth(), onClick = { onOpenRoom(r.id) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(r.title, color = c.ink, style = MaterialTheme.typography.titleMedium)
-                            if (r.at > 0) Text(DayMath.time(r.at), color = c.mute, style = MaterialTheme.typography.bodySmall)
+            if (rooms == null) item { com.anjaz.app.ui.components.SkeletonList(5, 72.dp) }
+            if (rooms?.isEmpty() == true) item { EmptyState(AnjazIcons.Chat, "لا توجد محادثات بعد", "ابدأ محادثة مع أحد زملائك من زر +") }
+            itemsIndexed(rooms.orEmpty(), key = { _, r -> r.id }) { i, r ->
+                AnjazCard(with(entrance) { Modifier.animateItem().enter(i) }.fillMaxWidth(), onClick = { onOpenRoom(r.id) }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.anjaz.app.ui.components.Avatar(r.title, icon = if (r.group) AnjazIcons.Users else null)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(r.title, color = c.ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (r.at > 0) Text(DayMath.stamp(r.at, System.currentTimeMillis()), color = if (r.unread) c.emeraldDeep else c.mute, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (r.subtitle.isNotEmpty()) Text(r.subtitle, color = c.emeraldDeep, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    r.last.ifEmpty { "لا رسائل" }, color = if (r.unread) c.ink else c.mute, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (r.unread) androidx.compose.ui.text.font.FontWeight.SemiBold else null),
+                                )
+                                if (r.unread) Box(Modifier.size(10.dp).clip(CircleShape).background(c.emerald).semantics { contentDescription = "رسائل جديدة" })
+                            }
                         }
-                        if (r.subtitle.isNotEmpty()) Text(r.subtitle, color = c.emeraldDeep, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        Text(r.last.ifEmpty { "لا رسائل" }, color = c.mute, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     }
                 }
             }
@@ -117,7 +129,7 @@ fun ChatListScreen(onOpenRoom: (String) -> Unit, vm: ChatListViewModel = hiltVie
             groups.forEach { g ->
                 val rows = if (q.isEmpty()) g.rows else g.rows.filter { it.title.contains(q, true) || it.subtitle.contains(q, true) || g.title.contains(q, true) }
                 if (rows.isNotEmpty()) {
-                    item(key = "g_" + g.title) { Text(g.title, color = c.navy, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)) }
+                    item(key = "g_" + g.title) { Text(g.title, color = c.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)) }
                     items(rows, key = { g.title + it.key }) { r ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).background(c.card).clickable(enabled = r.user != null || r.phone != null) {
@@ -127,7 +139,7 @@ fun ChatListScreen(onOpenRoom: (String) -> Unit, vm: ChatListViewModel = hiltVie
                             }.padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AnjazIcon(if (r.user != null) AnjazIcons.Chat else AnjazIcons.Camp, if (r.user != null) c.navy else c.mute, 20.dp)
+                            AnjazIcon(if (r.user != null) AnjazIcons.Chat else AnjazIcons.Camp, if (r.user != null) c.title else c.mute, 20.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(r.title, color = if (r.user != null) c.ink else c.mute, style = MaterialTheme.typography.titleMedium)
                                 if (r.subtitle.isNotEmpty()) Text(r.subtitle, color = c.mute, style = MaterialTheme.typography.bodySmall)
@@ -157,22 +169,33 @@ fun ChatRoomScreen(onBack: () -> Unit, onCall: (List<String>) -> Unit = {}, vm: 
     val micPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     val listState = rememberLazyListState()
     val msgs = ui?.messages.orEmpty()
-    LaunchedEffect(msgs.size) {
-        if (msgs.isNotEmpty()) { listState.animateScrollToItem(msgs.lastIndex); vm.markRead() }
+    var landed by remember { mutableStateOf(false) }
+    LaunchedEffect(msgs.lastOrNull()?.id) {
+        val last = msgs.lastOrNull() ?: return@LaunchedEffect
+        val near = (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= msgs.lastIndex - 3
+        // من يقرأ رسائل قديمة لا يُسحب إلى الأسفل مع كل رسالة واردة
+        if (!landed) listState.scrollToItem(msgs.lastIndex) else if (near || last.senderId == ui?.me) listState.animateScrollToItem(msgs.lastIndex)
+        landed = true
+        com.anjaz.app.data.ChatSeen.mark(ctx, vm.roomId, last.createdAt)
+        vm.markRead()
     }
     Column(Modifier.fillMaxSize().background(c.surface).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack).semantics { contentDescription = "رجوع" }, contentAlignment = Alignment.Center) {
                 AnjazIcon(AnjazIcons.Back, c.ink)
             }
-            Text(ui?.title.orEmpty(), color = c.ink, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(ui?.title.orEmpty(), color = c.ink, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val others = ui?.members.orEmpty()
             if (others.isNotEmpty() && others.size <= 3) Box(Modifier.size(48.dp).clip(CircleShape).clickable { onCall(others) }.semantics { contentDescription = "مكالمة صوتية" }, contentAlignment = Alignment.Center) {
                 AnjazIcon(AnjazIcons.Phone, c.emeraldDeep)
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(14.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(msgs, key = { it.id }) { m -> Bubble(m, mine = m.senderId == ui?.me, vm, stt, sttBusy, sender = if (ui?.group == true) (ui?.names?.get(m.senderId) ?: m.senderName.ifBlank { null }) else null) }
+            if (ui != null && msgs.isEmpty()) item { EmptyState(AnjazIcons.Chat, "ابدأ المحادثة", "رسائلك تصل حتى لو كان الاتصال ضعيفاً الآن") }
+            itemsIndexed(msgs, key = { _, m -> m.id }) { i, m ->
+                if (i == 0 || DayMath.startOfDay(msgs[i - 1].createdAt) != DayMath.startOfDay(m.createdAt)) DayDivider(DayMath.dayTitle(m.createdAt, System.currentTimeMillis()))
+                Bubble(m, mine = m.senderId == ui?.me, vm, stt, sttBusy, sender = if (ui?.group == true) (ui?.names?.get(m.senderId) ?: m.senderName.ifBlank { null }) else null)
+            }
         }
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -213,6 +236,14 @@ fun ChatRoomScreen(onBack: () -> Unit, onCall: (List<String>) -> Unit = {}, vm: 
 }
 
 @Composable
+private fun DayDivider(label: String) {
+    val c = Anjaz.colors
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = c.mute, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clip(CircleShape).background(c.card).padding(horizontal = 14.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
 private fun Bubble(m: MessageEntity, mine: Boolean, vm: ChatRoomViewModel, stt: com.anjaz.app.stt.SttViewModel, sttBusy: String?, sender: String?) {
     val c = Anjaz.colors
     val shape = RoundedCornerShape(18.dp, 18.dp, if (mine) 4.dp else 18.dp, if (mine) 18.dp else 4.dp)
@@ -244,7 +275,7 @@ private fun Bubble(m: MessageEntity, mine: Boolean, vm: ChatRoomViewModel, stt: 
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val tint = if (mine) c.onNavy else c.ink
-            if (!mine && sender != null) Text(sender, color = c.emerald, style = MaterialTheme.typography.labelMedium)
+            if (!mine && sender != null) Text(sender, color = c.emeraldDeep, style = MaterialTheme.typography.labelMedium)
             if (m.type == "deleted") Text("حُذفت هذه الرسالة", color = tint.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
             else if (m.type == "text") Text(m.text, color = tint, style = MaterialTheme.typography.bodyLarge)
             else MediaContent(m, tint, onDownload = { vm.download(m.id) }, onTranscribe = { stt.transcribeFile(m.id, m.localPath) { vm.setTranscript(m.id, it) } }, transcribing = sttBusy == m.id)
@@ -303,7 +334,7 @@ private fun GroupSheet(contacts: List<com.anjaz.app.data.db.UserEntity>, onDismi
                     }
                 }
             }
-            error?.let { Text(it, color = c.red, style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(it, color = c.redDeep, style = MaterialTheme.typography.bodySmall) }
             PrimaryButton(if (busy) "جارٍ الإنشاء" else "إنشاء", { scope.launch { busy = true; error = onCreate(name, picked); busy = false; if (error == null) onDismiss() } }, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }

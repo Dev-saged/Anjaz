@@ -14,7 +14,9 @@ class AnjazApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        com.anjaz.app.core.CrashLog.install(this)
         com.anjaz.app.push.Notifications.createChannels(this)
+        com.anjaz.app.data.ChatSeen.load(this, System.currentTimeMillis())
         com.anjaz.app.update.UpdateCheckWorker.schedule(this)
         com.anjaz.app.pack.PackPrefetchWorker.schedule(this)
         downloads.startNotifier()

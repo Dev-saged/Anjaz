@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -63,10 +63,11 @@ fun TrashScreen(onBack: () -> Unit, vm: TrashViewModel = hiltViewModel()) {
         }
         message?.let { Text(it, color = c.ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().clickable(onClick = vm::dismiss).background(c.card).padding(14.dp)) }
         Text("تُحذف العناصر نهائياً بعد 30 يوماً تلقائياً.", color = c.mute, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+        val entrance = com.anjaz.app.ui.components.rememberEntrance()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (ui.items.isEmpty()) item { EmptyState(AnjazIcons.Trash, "السلة فارغة", "ما تحذفه من مهام ومربعات ومخيمات يظهر هنا لتسترجعه") }
-            items(ui.items, key = { it.kind.name + it.id }) { i ->
-                AnjazCard(Modifier.fillMaxWidth()) {
+            itemsIndexed(ui.items, key = { _, i -> i.kind.name + i.id }) { n, i ->
+                AnjazCard(with(entrance) { Modifier.enter(n) }.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Tag(i.kind.label, Tone.Neutral)

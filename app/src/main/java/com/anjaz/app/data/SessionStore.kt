@@ -42,6 +42,10 @@ class SessionStore @Inject constructor(@ApplicationContext private val context: 
     suspend fun lastUid(): String? = context.sessionStore.data.first()[lastUidKey]
 
     suspend fun clear() {
-        context.sessionStore.edit { it.remove(key) }
+        // من رقّى التطبيق وهو داخل لا يملك lastUid بعد؛ يُحفظ قبل الخروج حتى لا تُمسح عملياته عند عودته
+        context.sessionStore.edit { p ->
+            p[key]?.let { runCatching { json.decodeFromString<Profile>(it) }.getOrNull() }?.let { p[lastUidKey] = it.uid }
+            p.remove(key)
+        }
     }
 }

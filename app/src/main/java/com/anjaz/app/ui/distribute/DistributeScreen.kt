@@ -159,7 +159,7 @@ fun DistributeScreen(onBack: () -> Unit, vm: DistributeViewModel = hiltViewModel
                             if (s.camps.isEmpty() && s.subs.isEmpty()) Text("لا مخيمات في هذا المربع", color = c.mute, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (s.included && (s.camps.isNotEmpty() || s.subs.isNotEmpty())) Text(if (expanded) "إخفاء التفاصيل" else if (s.subs.isNotEmpty()) "عرض حصص المربعات الفرعية والمخيمات" else "عرض حصص المخيمات", color = c.navy, style = MaterialTheme.typography.labelLarge,
+                    if (s.included && (s.camps.isNotEmpty() || s.subs.isNotEmpty())) Text(if (expanded) "إخفاء التفاصيل" else if (s.subs.isNotEmpty()) "عرض حصص المربعات الفرعية والمخيمات" else "عرض حصص المخيمات", color = c.title, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.heightIn(min = 44.dp).clickable { open = if (expanded) open - s.square.id else open + s.square.id }.padding(vertical = 12.dp))
                 }
             }

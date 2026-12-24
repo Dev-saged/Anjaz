@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,10 +82,11 @@ fun AuditScreen(onBack: () -> Unit, vm: AuditViewModel = hiltViewModel()) {
             }
             ScreenTitle("سجل العمليات")
         }
+        val entrance = com.anjaz.app.ui.components.rememberEntrance()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (rows.isEmpty()) item { EmptyState(AnjazIcons.Log, "لا توجد عمليات مسجّلة", "أو لا تتوفر لك صلاحية العرض") }
-            items(rows) { r ->
-                AnjazCard(Modifier.fillMaxWidth()) {
+            itemsIndexed(rows) { i, r ->
+                AnjazCard(with(entrance) { Modifier.enter(i) }.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(r.title, color = c.ink, style = MaterialTheme.typography.titleMedium)
                         Text("${r.actor} ← ${r.target}", color = c.mute, style = MaterialTheme.typography.bodySmall)

@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class RoomRow(val id: String, val title: String, val last: String, val at: Long, val subtitle: String = "")
+data class RoomRow(val id: String, val title: String, val last: String, val at: Long, val subtitle: String = "", val unread: Boolean = false, val group: Boolean = false)
 
 /** جهة في دليل المحادثة: حساب يمكن مراسلته، أو مخيم بلا حساب يُعرض باسمه وهاتفه. */
 data class ContactRow(val key: String, val title: String, val subtitle: String, val user: UserEntity? = null, val phone: String? = null)
@@ -52,16 +52,17 @@ class ChatListViewModel @Inject constructor(
     private fun describe(u: UserEntity, sq: Map<String, String>, cp: Map<String, String>): String =
         listOfNotNull(com.anjaz.app.domain.Role.label(u.role).ifEmpty { null }, u.campId?.let { cp[it]?.let { n -> "مخيم $n" } }, u.squareId?.let(sq::get)).joinToString(" · ")
 
-    val rooms: StateFlow<List<RoomRow>> = combine(repo.rooms(), contactsFlow, profile, places) { rooms, contacts, me, (sq, cp) ->
+    val rooms: StateFlow<List<RoomRow>?> = combine(repo.rooms(), contactsFlow, profile, places, com.anjaz.app.data.ChatSeen.seen) { rooms, contacts, me, (sq, cp), seen ->
         val names = contacts.associate { it.id to it.displayName }
         val byId = contacts.associateBy { it.id }
         val sqN = sq.associate { it.id to it.name }
         val cpN = cp.associate { it.id to it.name }
         rooms.map { r ->
             val other = if (r.type == "direct") r.members.csv().firstOrNull { it != me?.uid }?.let(byId::get) else null
-            RoomRow(r.id, roomTitle(r, me?.uid, names), r.lastMessage, r.lastAt, other?.let { describe(it, sqN, cpN) } ?: if (r.type == "group") "مجموعة" else "")
+            RoomRow(r.id, roomTitle(r, me?.uid, names), r.lastMessage, r.lastAt, other?.let { describe(it, sqN, cpN) } ?: if (r.type == "group") "مجموعة" else "",
+                com.anjaz.app.data.ChatSeen.unread(seen, r.id, r.lastAt) && r.lastMessage.isNotEmpty(), r.type == "group")
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** الدليل: الإدارة، ثم كل مربع بمديره وأفراده، ثم مخيماته (المرتبطة بحساب للمراسلة، والبقية بالهاتف). */
     val directoryGroups: StateFlow<List<ContactGroup>> = combine(contactsFlow, profile, places) { contacts, me, (sq, cp) ->

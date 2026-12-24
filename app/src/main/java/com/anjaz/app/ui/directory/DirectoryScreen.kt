@@ -74,7 +74,8 @@ fun DirectoryScreen(onBack: () -> Unit, vm: DirectoryViewModel = hiltViewModel()
         message?.let { Text(it, color = c.ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().clickable(onClick = vm::dismissMessage).background(c.card).padding(14.dp)) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (ui.canRegion) item { QuietButton("منطقة جديدة") { vm.open(DirKind.REGION) } }
-            if (ui.canSquare) item { QuietButton("مربع جديد") { vm.open(DirKind.SQUARE, ui.profile?.regionId) } }
+            // لكل منطقة زرها داخل ترويستها؛ الزر العام حين لا توجد مناطق بعد
+            if (ui.canSquare && ui.sections.none { it.region != null }) item { QuietButton("مربع جديد") { vm.open(DirKind.SQUARE, ui.profile?.regionId) } }
             if (ui.sections.isEmpty()) item { EmptyState(AnjazIcons.Map, "لا توجد مناطق بعد", "أضف منطقة ثم مربعات داخلها ثم مخيمات داخل كل مربع") }
             if (ui.squares.isNotEmpty()) item {
                 val camps = ui.squares.sumOf { it.allCamps.size }
@@ -96,7 +97,7 @@ fun DirectoryScreen(onBack: () -> Unit, vm: DirectoryViewModel = hiltViewModel()
                 val open = row.square.id in expanded
                 val fam = row.families
                 val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "arrow")
-                AnjazCard(Modifier.fillMaxWidth()) {
+                AnjazCard(Modifier.animateItem().fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = if (open) expanded - row.square.id else expanded + row.square.id }
@@ -117,7 +118,7 @@ fun DirectoryScreen(onBack: () -> Unit, vm: DirectoryViewModel = hiltViewModel()
                                 AnjazIcon(AnjazIcons.Edit, c.mute, 20.dp)
                             }
                             Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
-                                Box(Modifier.graphicsLayer { rotationZ = turn }) { AnjazIcon(AnjazIcons.Down, c.ink, 20.dp) }
+                                Box(Modifier.graphicsLayer { rotationZ = turn }) { AnjazIcon(AnjazIcons.Chevron, c.ink, 20.dp) }
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(open) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +22,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import com.anjaz.app.ui.motion.MotionSpecs
+import com.anjaz.app.ui.motion.pressScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,9 +84,10 @@ fun Tag(text: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier) 
 @Composable
 fun AnjazCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val c = Anjaz.colors
-    val base = modifier.clip(RoundedCornerShape(18.dp)).background(c.card)
+    val src = remember { MutableInteractionSource() }
+    val base = (if (onClick != null) modifier.pressScale(src) else modifier).clip(RoundedCornerShape(18.dp)).background(c.card)
         .border(BorderStroke(1.dp, c.line), RoundedCornerShape(18.dp))
-    Box(if (onClick != null) base.clickable(onClick = onClick) else base) {
+    Box(if (onClick != null) base.clickable(src, ripple(), onClick = onClick) else base) {
         Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { content() }
     }
 }
@@ -89,10 +102,11 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
     val c = Anjaz.colors
     val bg = if (emerald) c.emerald else c.navy
     val fg = if (emerald) c.onEmerald else c.onNavy
+    val src = remember { MutableInteractionSource() }
     Box(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp))
+        modifier.fillMaxWidth().pressScale(src).heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp))
             .background(if (enabled) bg else c.line)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(src, ripple(), enabled = enabled, onClick = onClick)
             .semantics { role = Role.Button }.padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (enabled) fg else c.mute, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
@@ -102,23 +116,26 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 fun QuietButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = Anjaz.colors
     val shape = RoundedCornerShape(18.dp)
+    val src = remember { MutableInteractionSource() }
     Box(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).border(BorderStroke(1.dp, c.line), shape)
-            .clickable(onClick = onClick).semantics { role = Role.Button }.padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().pressScale(src).heightIn(min = 48.dp).clip(shape).border(BorderStroke(1.dp, c.line), shape)
+            .clickable(src, ripple(), onClick = onClick).semantics { role = Role.Button }.padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = c.ink, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
 
 @Composable
-fun KpiCard(value: String, label: String, tone: Tone, modifier: Modifier = Modifier) {
+fun KpiCard(value: String, label: String, tone: Tone, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val c = Anjaz.colors
     val color = when (tone) { Tone.Warning -> c.amberDeep; Tone.Danger -> c.redDeep; else -> if (c.dark) c.ink else c.navy }
+    val src = remember { MutableInteractionSource() }
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(c.card).border(BorderStroke(1.dp, c.line), RoundedCornerShape(16.dp))
+        modifier.pressScale(src).clip(RoundedCornerShape(16.dp)).background(c.card).border(BorderStroke(1.dp, c.line), RoundedCornerShape(16.dp))
+            .then(if (onClick != null) Modifier.clickable(src, ripple(), role = Role.Button, onClick = onClick) else Modifier)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FitText(value, color, MaterialTheme.typography.titleLarge, Modifier.fillMaxWidth())
+        AnimatedNumber(value, color, MaterialTheme.typography.titleLarge, Modifier.fillMaxWidth())
         FitText(label, c.mute, MaterialTheme.typography.labelSmall, Modifier.fillMaxWidth(), minSize = 7.sp)
     }
 }
@@ -148,6 +165,7 @@ data class NavItem(val route: String, val label: String, val icon: ImageVector, 
 @Composable
 fun GlassNavBar(items: List<NavItem>, selected: String, onSelect: (String) -> Unit, onFab: () -> Unit, fabIcon: ImageVector, fabLabel: String, modifier: Modifier = Modifier, fabColor: Color? = null) {
     val c = Anjaz.colors
+    val fabSrc = remember { MutableInteractionSource() }
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp).padding(bottom = 10.dp), contentAlignment = Alignment.BottomCenter) {
         val shape = RoundedCornerShape(26.dp)
         Row(
@@ -162,8 +180,8 @@ fun GlassNavBar(items: List<NavItem>, selected: String, onSelect: (String) -> Un
             }
         }
         Box(
-            Modifier.padding(bottom = 26.dp).size(64.dp).shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = c.emerald, spotColor = c.emerald)
-                .clip(RoundedCornerShape(22.dp)).background(fabColor ?: c.emerald).clickable(onClick = onFab)
+            Modifier.padding(bottom = 26.dp).size(64.dp).pressScale(fabSrc, .92f).shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = c.emerald, spotColor = c.emerald)
+                .clip(RoundedCornerShape(22.dp)).background(fabColor ?: c.emerald).clickable(fabSrc, ripple(), onClick = onFab)
                 .semantics { contentDescription = fabLabel; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) { AnjazIcon(fabIcon, c.onEmerald, 28.dp) }
@@ -176,20 +194,21 @@ private fun NavButton(item: NavItem, selected: Boolean, onClick: () -> Unit) {
     val tint = if (selected) (if (c.dark) c.ink else c.navy) else c.mute
     Column(
         Modifier.width(62.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
-            .semantics { role = Role.Tab; contentDescription = item.label },
+            .semantics { role = Role.Tab; this.selected = selected; contentDescription = item.label + if (item.badge > 0) "، ${item.badge} جديد" else "" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Box {
+        Box(Modifier.size(24.dp)) {
             AnjazIcon(item.icon, tint)
             if (item.badge > 0) {
                 Text(
-                    item.badge.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 0.dp).clip(RoundedCornerShape(8.dp)).background(c.red).padding(horizontal = 4.dp),
+                    com.anjaz.app.ui.theme.ltr(if (item.badge > 9) "9+" else item.badge.toString()), color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontSize = with(LocalDensity.current) { 10.dp.toSp() }, lineHeight = with(LocalDensity.current) { 14.dp.toSp() }, fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 14.dp, y = (-2).dp).clip(RoundedCornerShape(8.dp)).background(c.redBadge).padding(horizontal = 5.dp),
                 )
             }
         }
         FitText(item.label, tint, MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), Modifier.fillMaxWidth(), minSize = 7.sp)
-        Box(Modifier.padding(top = 1.dp).width(if (selected) 18.dp else 0.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.emerald))
+        val on by animateFloatAsState(if (selected) 1f else 0f, if (rememberReduceMotion()) snap() else MotionSpecs.enter(), label = "tab")
+        Box(Modifier.padding(top = 1.dp).size(18.dp, 3.dp).graphicsLayer { scaleX = on }.clip(RoundedCornerShape(2.dp)).background(c.emerald))
     }
 }
 

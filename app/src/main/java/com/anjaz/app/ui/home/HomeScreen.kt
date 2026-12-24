@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,12 +45,15 @@ import com.anjaz.app.ui.components.Stagger
 import com.anjaz.app.ui.components.TaskCard
 import com.anjaz.app.ui.components.Tone
 import com.anjaz.app.ui.icons.AnjazIcons
+import com.anjaz.app.ui.motion.MotionSpecs
+import com.anjaz.app.ui.motion.pressScale
+import com.anjaz.app.ui.tasks.TaskCategory
 import com.anjaz.app.ui.theme.Anjaz
 import com.anjaz.app.ui.theme.Display
 import com.anjaz.app.ui.theme.ltr
 
 @Composable
-fun HomeScreen(onOpenTask: (TaskEntity) -> Unit, onNewTask: () -> Unit, onOpenSos: () -> Unit, onSearch: () -> Unit, onOpenMap: () -> Unit, onOpenDirectory: () -> Unit, canAssign: Boolean, onOpenStats: () -> Unit = onOpenDirectory, vm: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(onOpenTask: (TaskEntity) -> Unit, onNewTask: () -> Unit, onOpenSos: () -> Unit, onSearch: () -> Unit, onOpenMap: () -> Unit, onOpenDirectory: () -> Unit, canAssign: Boolean, onOpenStats: () -> Unit = onOpenDirectory, onOpenCategory: (TaskCategory) -> Unit = {}, vm: HomeViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     val places by vm.places.collectAsStateWithLifecycle()
     val families by vm.families.collectAsStateWithLifecycle()
@@ -60,8 +62,8 @@ fun HomeScreen(onOpenTask: (TaskEntity) -> Unit, onNewTask: () -> Unit, onOpenSo
     var syncOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val alerts = buildList {
         if (s.openSos > 0) add(Triple("بلاغات طوارئ مفتوحة", s.openSos, onOpenSos))
-        if (s.counts.overdue > 0) add(Triple("مهام متأخرة", s.counts.overdue, { onOpenTask(TaskEntity("", null, "", "", "", null, null, null, "NORMAL", "NEW", null, 0, 0, false)) }))
-        if (s.counts.awaiting > 0) add(Triple("بانتظار الاعتماد", s.counts.awaiting, { onOpenTask(TaskEntity("", null, "", "", "", null, null, null, "NORMAL", "NEW", null, 0, 0, false)) }))
+        if (s.counts.overdue > 0) add(Triple("مهام متأخرة", s.counts.overdue, { onOpenCategory(TaskCategory.LATE) }))
+        if (s.counts.awaiting > 0) add(Triple("بانتظار الاعتماد", s.counts.awaiting, { onOpenCategory(TaskCategory.REVIEW) }))
         if (s.unsynced > 0) add(Triple("عمليات بانتظار المزامنة", s.unsynced, { syncOpen = true }))
     }
     Box(Modifier.fillMaxSize().background(c.surface)) {
@@ -73,26 +75,26 @@ fun HomeScreen(onOpenTask: (TaskEntity) -> Unit, onNewTask: () -> Unit, onOpenSo
         ) {
             item { Stagger(0) { Header(alerts.sumOf { it.second }, onBell = { bell = true }, onSearch = onSearch) } }
             if (s.openSos > 0) item { SosBanner(s.openSos, onOpenSos) }
-            item { Stagger(1) { Hero(s.counts.done, s.counts.total, s.counts.progress) } }
+            item { Stagger(1) { Hero(s.counts.done, s.counts.total, s.counts.progress) { onOpenCategory(TaskCategory.ALL) } } }
             item { Stagger(2) { MapCard(onOpenMap) } }
             item { Stagger(2) { CampsCard(camps = places.second, squares = places.first, families = families, onOpen = onOpenStats) } }
             item {
                 Stagger(3) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard(ltr(s.counts.inProgress.toString()), "قيد المتابعة", Tone.Neutral, Modifier.weight(1f))
-                        KpiCard(ltr(s.counts.awaiting.toString()), "بانتظار الاعتماد", Tone.Warning, Modifier.weight(1f))
-                        KpiCard(ltr(s.counts.overdue.toString()), "متأخرة", Tone.Danger, Modifier.weight(1f))
+                        KpiCard(ltr(s.counts.inProgress.toString()), "قيد المتابعة", Tone.Neutral, Modifier.weight(1f)) { onOpenCategory(TaskCategory.ACTIVE) }
+                        KpiCard(ltr(s.counts.awaiting.toString()), "بانتظار الاعتماد", Tone.Warning, Modifier.weight(1f)) { onOpenCategory(TaskCategory.REVIEW) }
+                        KpiCard(ltr(s.counts.overdue.toString()), "متأخرة", if (s.counts.overdue > 0) Tone.Danger else Tone.Neutral, Modifier.weight(1f)) { onOpenCategory(TaskCategory.LATE) }
                     }
                 }
             }
             item { Stagger(4) { DayStrip(s.days, s.selectedDay, vm::select) } }
             item { SectionTitle(if (s.selectedDay == 0) "مهام اليوم" else "مهام اليوم المحدد", ltr(s.dayTasks.size.toString())) }
             if (s.loading) {
-                items(2) { Skeleton() }
+                item { com.anjaz.app.ui.components.SkeletonList(2) }
             } else if (s.dayTasks.isEmpty()) {
                 item { EmptyDay(s.counts.total == 0, canAssign, onNewTask) }
             } else {
-                items(s.dayTasks, key = { it.id }) { t -> TaskCard(t, s.now, { onOpenTask(t) }) }
+                items(s.dayTasks, key = { it.id }) { t -> TaskCard(t, s.now, { onOpenTask(t) }, Modifier.animateItem()) }
             }
         }
     }
@@ -119,18 +121,22 @@ private fun Header(unsynced: Int, onBell: () -> Unit, onSearch: () -> Unit) {
 }
 
 @Composable
-private fun Hero(done: Int, total: Int, progress: Float) {
+private fun Hero(done: Int, total: Int, target: Float, onClick: () -> Unit) {
     val c = Anjaz.colors
     val shape = RoundedCornerShape(26.dp)
+    val src = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val reduce = com.anjaz.app.ui.components.rememberReduceMotion()
+    val progress by androidx.compose.animation.core.animateFloatAsState(target, if (reduce) androidx.compose.animation.core.snap() else MotionSpecs.soft(), label = "hero")
     Row(
-        Modifier.fillMaxWidth().clip(shape)
+        Modifier.fillMaxWidth().pressScale(src).clip(shape)
             .background(Brush.linearGradient(listOf(c.navy, c.navyHigh)))
+            .clickable(src, androidx.compose.material3.ripple(), onClickLabel = "كل المهام", onClick = onClick)
             .padding(18.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
             ProgressRing(progress, Modifier.size(112.dp), track = c.onNavy.copy(.16f), ring = c.emerald, square = c.emerald)
-            com.anjaz.app.ui.components.FitText(ltr("${(progress * 100).toInt()}%"), c.onNavy, MaterialTheme.typography.titleLarge.copy(fontFamily = Display), Modifier.size(width = 64.dp, height = 36.dp))
+            com.anjaz.app.ui.components.FitText(ltr("${(target * 100).toInt()}%"), c.onNavy, MaterialTheme.typography.titleLarge.copy(fontFamily = Display), Modifier.size(width = 64.dp, height = 36.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("إنجاز المهام", color = c.onNavy.copy(.78f), style = MaterialTheme.typography.bodySmall)
@@ -165,11 +171,6 @@ private fun SosBanner(open: Int, onClick: () -> Unit) {
         AnjazIcon(AnjazIcons.Sos, c.redDeep)
         Text("${ltr(open.toString())} نداء استغاثة مفتوح", color = c.ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
     }
-}
-
-@Composable
-private fun Skeleton() {
-    Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp)).background(Anjaz.colors.line.copy(.6f)))
 }
 
 @Composable

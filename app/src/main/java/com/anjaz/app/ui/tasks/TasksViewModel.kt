@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -38,9 +39,11 @@ enum class TaskCategory(val label: String, val hint: String) {
     URGENT("مهام عاجلة", "تحتاج تدخلاً سريعاً"),
     REVIEW("بانتظار الاعتماد", "أُنجزت وتنتظر المراجعة"),
     DONE("منتهية", "معتمدة أو مرفوضة أو ملغاة"),
-    ALL("كل المهام", "");
+    ALL("كل المهام", ""),
+    ACTIVE("قيد المتابعة", ""),
+    LATE("مهام متأخرة", "");
 
-    fun match(t: TaskEntity): Boolean {
+    fun match(t: TaskEntity, now: Long): Boolean {
         val st = TaskStatus.parse(t.status)
         val open = !st.terminal && st != TaskStatus.AWAITING_REVIEW
         val urgent = com.anjaz.app.domain.Priority.parse(t.priority).urgent
@@ -50,6 +53,8 @@ enum class TaskCategory(val label: String, val hint: String) {
             REVIEW -> st == TaskStatus.AWAITING_REVIEW
             DONE -> st.terminal
             ALL -> true
+            ACTIVE -> st == TaskStatus.IN_PROGRESS
+            LATE -> TaskStatus.isOverdue(st, t.deadline, now)
         }
     }
 
@@ -140,24 +145,54 @@ class TasksViewModel @Inject constructor(
     private val category = MutableStateFlow<TaskCategory?>(null)
     private val query = MutableStateFlow("")
 
-    val state: StateFlow<TasksUiState> = combine(queries.all(), filter, category, query) { all, f, cat, q ->
-        val now = queries.now()
-        fun late(t: TaskEntity) = t.deadline != null && t.deadline < now && !TaskStatus.parse(t.status).terminal
+    val state: StateFlow<TasksUiState> = combine(queries.all(), filter, category, query, queries.minutes()) { all, f, cat, q, now ->
+        fun late(t: TaskEntity) = TaskStatus.isOverdue(TaskStatus.parse(t.status), t.deadline, now)
         val needle = q.trim()
         val shown = all.asSequence()
-            .filter { f.match(TaskStatus.parse(it.status)) && (cat?.match(it) ?: true) }
+            .filter { f.match(TaskStatus.parse(it.status)) && (cat?.match(it, now) ?: true) }
             .filter { needle.isEmpty() || it.title.contains(needle, true) || it.description.contains(needle, true) }
             .sortedWith(compareByDescending<TaskEntity> { late(it) }.thenBy { it.deadline ?: Long.MAX_VALUE }.thenByDescending { it.updatedAt })
             .toList()
         TasksUiState(
             loading = false, filter = f, now = now, tasks = shown, category = cat, query = q,
-            counts = TaskCategory.entries.associateWith { c -> all.count(c::match) },
-            overdue = TaskCategory.entries.associateWith { c -> all.count { c.match(it) && late(it) } },
+            counts = TaskCategory.entries.associateWith { c -> all.count { c.match(it, now) } },
+            overdue = TaskCategory.entries.associateWith { c -> all.count { c.match(it, now) && late(it) } },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
 
     fun openCategory(c: TaskCategory?) { category.value = c; query.value = "" }
     fun search(q: String) { query.value = q.take(60) }
+
+    private val openId = MutableStateFlow<String?>(null)
+    private var waiting: kotlinx.coroutines.Job? = null
+
+    /** المهمة المفتوحة بتفاصيلها الحيّة؛ تتبدّل حالتها أمام المستخدم مع المزامنة. */
+    val selected: StateFlow<TaskEntity?> = combine(queries.all(), openId) { all, id -> id?.let { all.firstOrNull { t -> t.id == it } } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** قد يصل الإشعار قبل المهمة نفسها: ننتظر وصولها قليلاً قبل أن نقول إنها غير متاحة. */
+    fun openTask(id: String) {
+        openId.value = id
+        waiting?.cancel()
+        waiting = viewModelScope.launch {
+            val found = kotlinx.coroutines.withTimeoutOrNull(12_000) { selected.first { it?.id == id } }
+            if (found == null && openId.value == id) { openId.value = null; _message.value = "المهمة لم تعد متاحة، أو لم تصل بعد إلى هذا الهاتف" }
+        }
+    }
+
+    fun closeTask() { waiting?.cancel(); openId.value = null }
+
+    /** مهام جديدة تنتظر هذا المستخدم: ما كُلّف به شخصياً، وللميداني ما وصل مربعه أو مخيمه. */
+    val fresh: StateFlow<Int> = combine(profile, queries.all()) { p, all ->
+        if (p == null) 0 else all.count { t ->
+            t.status == TaskStatus.NEW.name && t.createdBy != p.uid && (t.assigneeId == p.uid || (t.assigneeId == null && !leads(t) && p.squareId != null))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** عنوان المهمة التي اعتُمدت للتو، لختم الإنجاز. */
+    private val _approved = MutableStateFlow<String?>(null)
+    val approved: StateFlow<String?> = _approved
+    fun consumeApproved() { _approved.value = null }
 
     private var eventsJob: kotlinx.coroutines.Job? = null
     private val watched = MutableStateFlow<String?>(null)
@@ -243,11 +278,14 @@ class TasksViewModel @Inject constructor(
 
     fun consumeUndo() { _undo.value = null }
 
-    fun move(task: TaskEntity, to: TaskStatus) {
+    fun move(task: TaskEntity, to: TaskStatus, note: String? = null) {
         val p = profile.value ?: return
         viewModelScope.launch {
-            val r = repo.transition(task.id, to, p.uid)
-            if (r is Outcome.Failure) _message.value = r.reason else scheduler.kick()
+            val r = repo.transition(task.id, to, p.uid, note)
+            if (r is Outcome.Failure) { _message.value = r.reason; return@launch }
+            scheduler.kick()
+            if (to == TaskStatus.APPROVED) { closeTask(); _approved.value = task.title }
+            else if (to == TaskStatus.AWAITING_REVIEW) _message.value = "أُرسلت للاعتماد"
         }
     }
 

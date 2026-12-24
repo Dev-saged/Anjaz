@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 data class HomeUiState(
@@ -34,11 +37,13 @@ class HomeViewModel @Inject constructor(private val repo: DashboardRepository, d
     val families: StateFlow<Int> = db.directory().observeFamilies().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val selected = MutableStateFlow(0)
-    private val start = DayMath.startOfDay(repo.now())
+    /** بداية اليوم تتقدّم وحدها بعد منتصف الليل والتطبيق مفتوح. */
+    private val start = repo.now.map { DayMath.startOfDay(it) }.distinctUntilChanged()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val state: StateFlow<HomeUiState> = combine(
-        repo.counts(), repo.week(start), repo.unsynced(), selected, repo.openSos(),
-    ) { counts, week, unsynced, sel, openSos ->
+        repo.counts(), start.flatMapLatest { d -> repo.week(d).map { d to it } }, repo.unsynced(), selected, repo.openSos(),
+    ) { counts, (start, week), unsynced, sel, openSos ->
         val chips = (0..6).map { i ->
             val day = DayMath.addDays(start, i)
             val next = DayMath.addDays(start, i + 1)

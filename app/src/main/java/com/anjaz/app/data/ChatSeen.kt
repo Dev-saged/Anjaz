@@ -30,7 +30,8 @@ object ChatSeen {
 
     fun clear(ctx: Context) {
         prefs(ctx).edit().clear().commit()
-        _seen.value = emptyMap(); loaded = false
+        loaded = false
+        load(ctx, System.currentTimeMillis())
     }
 
     /** ما قبل تثبيت الميزة لا يُعدّ جديداً حتى لا تظهر كل المحادثات القديمة غير مقروءة. */

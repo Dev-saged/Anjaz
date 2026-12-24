@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +67,9 @@ import com.anjaz.app.ui.components.rememberReduceMotion
 import com.anjaz.app.ui.theme.Anjaz
 import kotlinx.coroutines.launch
 
+private fun locationGranted(ctx: Context) = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    .any { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+
 @SuppressLint("MissingPermission")
 private fun lastKnown(ctx: Context): Pair<Double, Double>? {
     val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -78,6 +81,34 @@ private fun lastKnown(ctx: Context): Pair<Double, Double>? {
     return loc?.let { it.latitude to it.longitude }
 }
 
+/** موقع جديد خلال ثوانٍ قليلة، وإلا آخر موقع معروف: النداء لا ينتظر الأقمار. */
+@SuppressLint("MissingPermission")
+private suspend fun freshLocation(ctx: Context): Pair<Double, Double>? {
+    val last = lastKnown(ctx)
+    val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return last
+    val now = kotlinx.coroutines.withTimeoutOrNull(4_000) {
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            val stop = androidx.core.os.CancellationSignal()
+            cont.invokeOnCancellation { stop.cancel() }
+            runCatching {
+                androidx.core.location.LocationManagerCompat.getCurrentLocation(lm, provider, stop, ContextCompat.getMainExecutor(ctx)) { l ->
+                    if (cont.isActive) cont.resumeWith(Result.success(l?.let { it.latitude to it.longitude }))
+                }
+            }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(null)) }
+        }
+    }
+    return now ?: last
+}
+
+private fun openMap(ctx: Context, lat: Double, lng: Double, label: String) {
+    val at = "$lat,$lng"
+    val geo = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:$at?q=$at(" + android.net.Uri.encode(label) + ")"))
+    runCatching { ctx.startActivity(geo) }.onFailure {
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=$at"))) }
+    }
+}
+
 @Composable
 fun SosScreen(vm: SosViewModel = hiltViewModel()) {
     val c = Anjaz.colors
@@ -86,12 +117,16 @@ fun SosScreen(vm: SosViewModel = hiltViewModel()) {
     val profile by vm.profile.collectAsStateWithLifecycle()
     val alerts by vm.alerts.collectAsStateWithLifecycle()
     var note by remember { mutableStateOf("") }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    var granted by remember { mutableStateOf(locationGranted(ctx)) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = locationGranted(ctx) }
+    val sending by vm.sending.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val entrance = com.anjaz.app.ui.components.rememberEntrance()
     val lead = profile?.canAssign == true
     val trigger = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val loc = lastKnown(ctx)
-        vm.send(note, loc?.first, loc?.second)
+        val app = ctx.applicationContext
+        vm.send(note) { freshLocation(app) }
         note = ""
     }
     Column(Modifier.fillMaxSize().background(c.surface).statusBarsPadding()) {
@@ -100,15 +135,16 @@ fun SosScreen(vm: SosViewModel = hiltViewModel()) {
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     HoldButton(onTrigger = trigger)
-                    Text("اضغط مطولاً لإرسال النداء إلى مدرائك مع موقعك", color = c.mute, style = MaterialTheme.typography.bodySmall)
+                    Text(if (sending) "جارٍ تحديد موقعك وإرسال النداء…" else "اضغط مطولاً لإرسال النداء إلى مدرائك مع موقعك", color = if (sending) c.redDeep else c.mute, style = MaterialTheme.typography.bodyMedium)
+                    com.anjaz.app.ui.components.Notice(message, message != "أُرسل النداء", vm::consume)
                     OutlinedTextField(
                         value = note, onValueChange = { if (it.length <= 500) note = it }, label = { Text("ملاحظة (اختياري)") },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.red, unfocusedBorderColor = c.line, focusedContainerColor = c.card, unfocusedContainerColor = c.card, cursorColor = c.red),
                     )
-                    if (lastKnown(ctx) == null) {
+                    if (!granted) {
                         Text(
-                            "تفعيل الموقع يساعد المدراء على الوصول إليك", color = c.redDeep, style = MaterialTheme.typography.labelLarge,
+                            "اسمح بالموقع ليصل إليك المدراء", color = c.redDeep, style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.heightIn(min = 44.dp).clickable {
                                 perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                             }.padding(8.dp),
@@ -116,8 +152,9 @@ fun SosScreen(vm: SosViewModel = hiltViewModel()) {
                     }
                 }
             }
-            if (alerts.isEmpty()) item { Text("لا توجد نداءات", color = c.mute, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp)) }
-            items(alerts, key = { it.id }) { a -> AlertCard(a, lead) { vm.advance(a.id) } }
+            if (alerts.isEmpty()) item { com.anjaz.app.ui.components.EmptyState(com.anjaz.app.ui.icons.AnjazIcons.Shield, "لا توجد نداءات", "الجميع بخير الآن") }
+            else item { com.anjaz.app.ui.components.SectionTitle("النداءات", com.anjaz.app.ui.theme.ltr(alerts.size.toString())) }
+            itemsIndexed(alerts, key = { _, a -> a.id }) { i, a -> Box(with(entrance) { Modifier.animateItem().enter(i) }) { AlertCard(a, lead, { openMap(ctx, a.lat ?: 0.0, a.lng ?: 0.0, a.senderName) }) { vm.advance(a.id) } } }
         }
     }
 }
@@ -156,7 +193,7 @@ private fun HoldButton(onTrigger: () -> Unit) {
 }
 
 @Composable
-private fun AlertCard(a: SosEntity, lead: Boolean, onAdvance: () -> Unit) {
+private fun AlertCard(a: SosEntity, lead: Boolean, onMap: () -> Unit, onAdvance: () -> Unit) {
     val c = Anjaz.colors
     val (label, tone) = when (a.status) {
         SosStatus.OPEN -> "بانتظار الاستلام" to Tone.Danger
@@ -171,16 +208,13 @@ private fun AlertCard(a: SosEntity, lead: Boolean, onAdvance: () -> Unit) {
             }
             if (a.note.isNotBlank()) Text(a.note, color = c.ink, style = MaterialTheme.typography.bodyMedium)
             Text(
-                DayMath.time(a.createdAt) + if (a.lat != null) "  ·  الموقع مرفق" else "", color = c.mute,
+                DayMath.dayTitle(a.createdAt, System.currentTimeMillis()) + " " + com.anjaz.app.ui.theme.ltr(DayMath.time(a.createdAt)) + if (a.lat == null) "  ·  بلا موقع" else "", color = c.mute,
                 style = MaterialTheme.typography.bodySmall,
             )
             val next = SosStatus.next(a.status)
-            if (lead && next != null) {
-                Text(
-                    if (next == SosStatus.ACK) "تأكيد الاستلام" else "تمت المعالجة", color = c.navy.let { if (c.dark) c.ink else it },
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(onClick = onAdvance).padding(vertical = 10.dp),
-                )
+            if (a.lat != null || (lead && next != null)) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (lead && next != null) com.anjaz.app.ui.components.PrimaryButton(if (next == SosStatus.ACK) "تأكيد الاستلام" else "تمت المعالجة", onAdvance, Modifier.weight(1f))
+                if (a.lat != null) com.anjaz.app.ui.components.QuietButton("افتح الموقع", Modifier.weight(1f), onMap)
             }
         }
     }

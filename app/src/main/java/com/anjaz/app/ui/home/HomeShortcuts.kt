@@ -70,7 +70,7 @@ fun MapCard(onClick: () -> Unit) {
     val live by tr.animateFloat(.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "live")
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (pressed) .97f else 1f, spring(.6f, 500f), label = "press")
+    val sc by animateFloatAsState(if (pressed && !reduce) .97f else 1f, spring(.6f, 500f), label = "press")
     val shape = RoundedCornerShape(26.dp)
     Box(
         Modifier.fillMaxWidth().heightIn(min = 148.dp).graphicsLayer { scaleX = sc; scaleY = sc }.clip(shape)
@@ -85,7 +85,7 @@ fun MapCard(onClick: () -> Unit) {
             while (x < size.width) { drawLine(c.onNavy.copy(alpha = .06f), Offset(x, 0f), Offset(x, size.height), 1f); x += step }
             var y = 0f
             while (y < size.height) { drawLine(c.onNavy.copy(alpha = .06f), Offset(0f, y), Offset(size.width, y), 1f); y += step }
-            val pts = listOf(Offset(size.width * .12f, size.height * .72f), Offset(size.width * .30f, size.height * .38f), Offset(size.width * .46f, size.height * .70f), Offset(size.width * .60f, size.height * .30f))
+            val pts = listOf(Offset(size.width * .07f, size.height * .82f), Offset(size.width * .22f, size.height * .60f), Offset(size.width * .34f, size.height * .86f), Offset(size.width * .44f, size.height * .34f))
             val route = Path().apply {
                 moveTo(pts[0].x, pts[0].y)
                 for (i in 1 until pts.size) {
@@ -94,7 +94,7 @@ fun MapCard(onClick: () -> Unit) {
                 }
             }
             drawPath(route, c.emerald.copy(alpha = .55f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx()), if (reduce) 0f else -t * 36.dp.toPx())))
-            val hub = Offset(size.width * .30f, size.height * .38f)
+            val hub = Offset(size.width * .22f, size.height * .60f)
             if (!reduce) rotate(spin, hub) {
                 drawArc(
                     Brush.sweepGradient(listOf(Color.Transparent, c.emerald.copy(alpha = .35f)), hub), -50f, 50f, true,
@@ -106,6 +106,8 @@ fun MapCard(onClick: () -> Unit) {
                 drawCircle(c.emerald.copy(alpha = (1f - p) * .55f), 6.dp.toPx() + p * 28.dp.toPx(), o, style = Stroke(2f))
                 drawCircle(if (i == 3) c.amber else c.emerald, 4.5.dp.toPx(), o)
             }
+            // ستار خلف النص يبقيه مقروءاً فوق حركة الرادار
+            drawRect(Brush.horizontalGradient(0f to Color.Transparent, .28f to c.navy.copy(alpha = .35f), .55f to c.navyHigh.copy(alpha = .92f)))
         }
         Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

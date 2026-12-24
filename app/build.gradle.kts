@@ -73,6 +73,11 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            System.getenv("SHOTS_DIR")?.let { dir -> it.systemProperty("shots.dir", dir) }
+        }
     }
 
     packaging {
@@ -153,4 +158,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

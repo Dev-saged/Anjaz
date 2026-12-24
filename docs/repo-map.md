@@ -17,6 +17,10 @@
 - v0.8.0: خريطة ui/map؛ متكررة ui/templates؛ مكالمات `CallManager`؛ قفل `AppLock`؛ بحث ui/search؛ صور TaskPhotos.
 - حجم: splits.abi؛ version.json فيه apks/sizes.
 - v0.8.3: مكتبات onnx/sherpa/webrtc خارج الـ APK (excludes في gradle) → pack/`NativePacks` (يُنزَّل من release packs-v1، SHA-256، `PackPrefetchWorker` على Wi-Fi)؛ إن غيّرت هذه المكتبات ارفع PACK_ID/PACK_TAG وbuild.yml؛ الرئيسية: ui/home/HomeShortcuts (`MapCard`،`PlacesRow`).
+- v0.15.0: نطاق مدير المربع الرئيسي `Profile.subSquares`/`leadsSquare` (client) + `isSquareLead`/`parentOf` (rules) + `leadsSquare` (Worker policy)؛ تفاصيل المهمة ui/tasks/`TaskDetailHost` فوق الشل عبر `TasksViewModel.openTask`؛ شارات `ChatSeen` و`TasksViewModel.fresh`؛ `MenuGroup`؛ `PasswordDialog`؛ `CrashLog`؛ `minutes()` ساعة حيّة.
+- حركة: ui/motion (حزمة compose-ui-motion) + components/`Entrance`، `AnimatedNumber`، `SkeletonList`. التفاعل المميّز: `ApprovalStamp` (حلقة الشعار تكتمل عند الاعتماد).
+- اختبار الشاشات: test/`ScreensTest` + `World` يرسم الشاشات الحقيقية (عادي/خط كبير/داكن)؛ `SHOTS_DIR=/tmp/shots ./gradlew testDebugUnitTest --tests '*ScreensTest'` يحفظها PNG.
+- ui_audit قبل/بعد 0.15.0: شاشات بلا حركة 16→13 (الأداة لا تعدّ `rememberEntrance`)، حزمة الحركة غير موجودة→موجودة، ارتفاعات ثابتة 12→11، spinner 7→7 (داخل أزرار/تقدّم فعلي).
 - v0.14.0: مربعات فرعية `squares.parentId` + `domain/SquareTree` (مستوى واحد، اليتيم يبقى رئيسياً، SquareTreeTest)؛ الإحصائيات والتوزيع على الرئيسية؛ `convertRegionToSquare(intoSquare)`؛ `DirectoryRepository.NO_PARENT`.
 - v0.13.0: رؤية المهام `FirestoreRemoteStore.tasks` (union) + `TaskRepository.canAssignTo`؛ قارئ/منفّذ في القواعد `taskReader`/`executor`؛ جهات الاتصال `users` (union) + `ChatListViewModel.directoryGroups`؛ أسماء الغرف `encodeNames`؛ التوزيع ui/distribute + `Weights.allocate` (أكبر الباقي، WeightsTest)؛ إشعارات notify.js تذكر المرسِل.
 - v0.12.0: الدليل `RegionSection`؛ نقل/تحويل `convertRegionToSquare`؛ `FormAlert`؛ كلمة مرور حرة `Username.authPassword` (لاحقة #anjaz للأقصر من 6).
@@ -37,9 +41,18 @@
 - الإنشاء يدفع الحالة الأولية (NEW/OPEN) وعمليات الحالة تدفع الحالة المسجلة في الحمولة؛ دفع الحالة الحالية محلياً كان يخالف القواعد ويُرفض (SyncEngineTest.offlineChain).
 - Worker: تمرير `fetch` العام كخاصية (`this.fetch(...)`) يرمي Illegal invocation على Workers فقط؛ الحل `(...a) => fetch(...a)` (لم تلتقطه الاختبارات).
 
+## Solved bugs (v0.15.0)
+- هاتف مشترك: الخروج كان يُبقي `devices/{uid}` وقاعدة البيانات؛ الآن `DeviceTokens.forget` + `LocalData.wipe` عند تبدّل uid.
+- مستمع Firestore كان يموت مع أول خطأ (`catch {}`) → `resilient()`؛ لا تُعِد `catch {}` فارغة.
+- ضياع تأكيد الكتابة كان يظهر «مرفوضة»: `SyncEngine.landed` يقارن بالخادم قبل الحكم. مهلة الكتابة 25 ث (await بلا نت لا ينتهي).
+- إرسال الصندوق بلا جلسة كان يحرق المحاولات → `pushPending` يتوقف بلا جلسة، وبـ Mutex.
+- إشعار الخلفية يحمل kind/id لا route → `DeepLink.from`.
+- الأوراق والحوارات لا ترث حدّ الخط من الثيم → `MainActivity.attachBaseContext`.
+- لون نص `c.navy` على السطح غير مقروء في الداكن → `c.title` (إلا فوق خلفية فاتحة ثابتة مثل `HeaderChip`).
+
 ## Open issues
 - Firebase والـ Worker منشوران ومجرّبان؛ التطبيق وتدفق التحديث لم يُجرَّبا على جهاز؛ لا Release قبل إضافة أسرار التوقيع (4) في GitHub.
-- v0.8–0.10 لم تُجرَّب على جهاز؛ قواعد Firestore تُنشر يدوياً (v0.10.0 تغيّرت).
+- لم يُجرَّب على جهاز فعلي: المكالمات، FCM، البصمة، الموقع.
 
 ## Solved bugs (v0.13.0)
 - المهمة لشخص لا تظهر لديه: كانت regionId/squareId للمرسِل → الآن نطاق المكلَّف.

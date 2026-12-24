@@ -30,7 +30,7 @@ class DashboardViewModel @Inject constructor(
     val canRemind = me.combine(MutableStateFlow(Unit)) { p, _ -> p.canAssign }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val ui: StateFlow<Dashboard?> = combine(me, db.tasks().observeAll(), db.directory().observeRegions(), db.directory().observeSquares(), db.directory().observeTeam()) { p, tasks, regions, squares, team ->
-        DashboardBuilder.build(p, tasks, regions.associate { it.id to it.name }, squares.associate { it.id to it.name }, team.associate { it.id to it.displayName }, clock.now())
+        DashboardBuilder.build(p, tasks, regions.associate { it.id to it.name }, squares.associate { it.id to com.anjaz.app.domain.SquareTree.fullName(it, squares) }, team.associate { it.id to it.displayName }, clock.now())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** تذكير المعنيّين بالمهمة المتأخرة عبر إشعار الـ Worker. */

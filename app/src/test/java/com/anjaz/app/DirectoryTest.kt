@@ -72,8 +72,8 @@ class DirectoryTest {
 
     @Test fun hierarchyPushesInOrderWithRegionOnCamp() = runBlocking {
         val region = (repo.createRegion(central, mapOf("name" to "الشمال")) as Outcome.Ok).value
-        val square = (repo.createSquare(central, region, mapOf("name" to "مربع 1", "phone" to "0599000000")) as Outcome.Ok).value
-        val camp = repo.createCamp(central, square, mapOf("name" to "مخيم النور", "managerName" to "أبو أحمد"))
+        val square = (repo.createSquare(central, region, mapOf("name" to "مربع 1", "managerName" to "سامي", "phone" to "0599000000")) as Outcome.Ok).value
+        val camp = repo.createCamp(central, square, mapOf("name" to "مخيم النور", "managerName" to "أبو أحمد", "families" to "120"))
         assertTrue(camp is Outcome.Ok)
         assertEquals(region, db.directory().squareById(square)!!.regionId)
         assertEquals(region, db.directory().campById((camp as Outcome.Ok).value)!!.regionId)
@@ -84,7 +84,7 @@ class DirectoryTest {
     @Test fun squareManagerAddsCampOnlyToOwnSquare() = runBlocking {
         db.directory().upsertSquare(SquareEntity("S1", "R1", "مربعي", null, null, null, 1))
         db.directory().upsertSquare(SquareEntity("S2", "R1", "آخر", null, null, null, 1))
-        val ok = repo.createCamp(squareMgr, "S2", mapOf("name" to "مخيم"))
+        val ok = repo.createCamp(squareMgr, "S2", mapOf("name" to "مخيم", "managerName" to "علي", "families" to "80"))
         assertEquals("S1", db.directory().campById((ok as Outcome.Ok).value)!!.squareId)
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,7 +45,8 @@ import com.anjaz.app.ui.theme.Anjaz
 import com.anjaz.app.ui.theme.ltr
 
 @Composable
-fun DashboardScreen(onBack: () -> Unit, vm: DashboardViewModel = hiltViewModel()) {
+fun DashboardScreen(onBack: () -> Unit, vm: DashboardViewModel = hiltViewModel(), onOpenTask: (String) -> Unit = {}) {
+    val entrance = com.anjaz.app.ui.components.rememberEntrance()
     val c = Anjaz.colors
     val ui by vm.ui.collectAsStateWithLifecycle()
     val reminded by vm.reminded.collectAsStateWithLifecycle()
@@ -55,15 +57,15 @@ fun DashboardScreen(onBack: () -> Unit, vm: DashboardViewModel = hiltViewModel()
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack).semantics { contentDescription = "رجوع" }, contentAlignment = Alignment.Center) { AnjazIcon(AnjazIcons.Back, c.ink) }
             ScreenTitle(d?.title ?: "لوحة المتابعة")
         }
-        if (d == null) return@Column
+        if (d == null) { com.anjaz.app.ui.components.SkeletonList(4, 104.dp, Modifier.padding(horizontal = 18.dp)); return@Column }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 4.dp, 18.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Summary(d.totals) }
             if (d.slices.isEmpty()) item { Text("لا توجد مهام ضمن نطاقك بعد", color = c.mute, style = MaterialTheme.typography.bodyMedium) }
-            items(d.slices, key = { it.id }) { s -> SliceCard(s) }
+            itemsIndexed(d.slices, key = { _, s -> s.id }) { i, s -> Box(with(entrance) { Modifier.enter(i + 1) }) { SliceCard(s) } }
             if (d.overdue.isNotEmpty()) {
                 item { Text("متأخرة تحتاج تصعيدًا", color = c.redDeep, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(d.overdue.take(30), key = { "o" + it.id }) { t ->
-                    AnjazCard(Modifier.fillMaxWidth()) {
+                    AnjazCard(Modifier.fillMaxWidth(), onClick = { onOpenTask(t.id) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(t.title, color = c.ink, style = MaterialTheme.typography.titleMedium, maxLines = 2)
@@ -90,7 +92,7 @@ private fun Summary(t: Slice) {
             Ring(t.rate, c.emerald, 72.dp)
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
                 Kpi("مفتوحة", t.open, c.ink); Kpi("متأخرة", t.overdue, if (t.overdue > 0) c.redDeep else c.mute)
-                Kpi("اعتماد", t.review, c.amber); Kpi("منجزة", t.done, c.emeraldDeep)
+                Kpi("اعتماد", t.review, c.amberDeep); Kpi("منجزة", t.done, c.emeraldDeep)
             }
         }
     }
@@ -108,7 +110,7 @@ private fun SliceCard(s: Slice) {
             Bar(s)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Kpi("مفتوحة", s.open, c.ink); Kpi("متأخرة", s.overdue, if (s.overdue > 0) c.redDeep else c.mute)
-                Kpi("اعتماد", s.review, c.amber); Kpi("منجزة", s.done, c.emeraldDeep)
+                Kpi("اعتماد", s.review, c.amberDeep); Kpi("منجزة", s.done, c.emeraldDeep)
             }
         }
     }
@@ -145,6 +147,6 @@ private fun Ring(progress: Float, color: Color, size: androidx.compose.ui.unit.D
             drawArc(c.line, 0f, 360f, false, style = st)
             drawArc(color, -90f, 360f * progress, false, style = st)
         }
-        Text("${(progress * 100).toInt()}", color = c.ink, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+        Text(ltr("${(progress * 100).toInt()}%"), color = c.ink, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
     }
 }

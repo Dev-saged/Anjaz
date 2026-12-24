@@ -20,6 +20,12 @@ data class AnjazColors(
     val surface: Color, val card: Color, val ink: Color, val mute: Color, val line: Color,
     val onNavy: Color, val onEmerald: Color, val dark: Boolean,
 ) {
+    /** كحلي للنصوص على السطح: يصير فاتحاً في الوضع الداكن حتى يُقرأ. */
+    val title: Color get() = if (dark) ink else navy
+
+    /** أحمر الشارات بنص أبيض بتباين كافٍ في الوضعين. */
+    val redBadge: Color get() = if (dark) Palette.redDeep.light.toColor() else redDeep
+
     fun tint(base: Color, alpha: Float = 0.14f): Color = base.copy(alpha = alpha)
 }
 

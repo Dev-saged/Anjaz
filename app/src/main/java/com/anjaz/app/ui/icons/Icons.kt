@@ -39,6 +39,10 @@ object AnjazIcons {
             "M10 20.5h4")
     }
 
+    val Chevron: ImageVector by lazy {
+        build("chevron", false, "m6.5 9.5 5.5 5.5 5.5-5.5")
+    }
+
     val Plus: ImageVector by lazy {
         build("plus", false,
             "M12 5v14M5 12h14")

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -66,6 +67,8 @@ object Routes {
     const val STATS = "stats"
     const val DISTRIBUTE = "distribute"
     const val ROOM = "room/{roomId}"
+    /** الشاشات الرئيسية وحدها تُظهر الشريط السفلي. */
+    val tabs = setOf(HOME, TASKS, CHAT, MORE, SOS)
     fun room(id: String) = "room/$id"
 }
 
@@ -75,24 +78,28 @@ fun AnjazRoot(session: AppSessionViewModel = hiltViewModel()) {
     when (val st = state) {
         SessionState.Loading -> Box(Modifier.fillMaxSize().background(Anjaz.colors.surface))
         SessionState.LoggedOut -> LoginScreen()
-        is SessionState.LoggedIn -> MainShell(st.profile, onSignOut = { session.signOut() })
+        is SessionState.LoggedIn -> MainShell(st.profile, session)
     }
 }
 
 @Composable
-private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
+private fun MainShell(profile: Profile, session: AppSessionViewModel) {
     val nav = rememberNavController()
     val tasksVm: TasksViewModel = hiltViewModel()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route ?: Routes.HOME
     val haptic = LocalHapticFeedback.current
     val sync: SyncViewModel = hiltViewModel()
-    LaunchedEffect(profile.uid, profile.role, profile.regionId, profile.squareId, profile.campId) { sync.start(profile) }
+    LaunchedEffect(profile.uid, profile.role, profile.regionId, profile.squareId, profile.campId, profile.subSquares) { sync.start(profile) }
     val link by DeepLink.pending.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val target = link ?: return@LaunchedEffect
         DeepLink.pending.value = null
-        runCatching { nav.navigate(target) }
+        when {
+            target.startsWith("task/") -> { nav.navigateTab(Routes.TASKS); tasksVm.openTask(target.removePrefix("task/")) }
+            target in Routes.tabs -> nav.navigateTab(target)
+            else -> runCatching { nav.navigate(target) { launchSingleTop = true } }
+        }
     }
     val snack = remember { SnackbarHostState() }
     val message by tasksVm.message.collectAsStateWithLifecycle()
@@ -106,10 +113,15 @@ private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
         }
     }
 
-    val items = remember {
+    val unread by sync.unreadRooms.collectAsStateWithLifecycle()
+    val fresh by tasksVm.fresh.collectAsStateWithLifecycle()
+    val approved by tasksVm.approved.collectAsStateWithLifecycle()
+    val unsynced by session.unsynced.collectAsStateWithLifecycle()
+    val openCategory = { c: com.anjaz.app.ui.tasks.TaskCategory -> tasksVm.openCategory(c); nav.navigateTab(Routes.TASKS) }
+    val items = remember(unread, fresh) {
         listOf(
-            NavItem(Routes.HOME, "الرئيسية", AnjazIcons.Home), NavItem(Routes.TASKS, "المهام", AnjazIcons.Tasks),
-            NavItem(Routes.CHAT, "المحادثات", AnjazIcons.Chat), NavItem(Routes.MORE, "المزيد", AnjazIcons.More),
+            NavItem(Routes.HOME, "الرئيسية", AnjazIcons.Home), NavItem(Routes.TASKS, "المهام", AnjazIcons.Tasks, fresh),
+            NavItem(Routes.CHAT, "المحادثات", AnjazIcons.Chat, unread), NavItem(Routes.MORE, "المزيد", AnjazIcons.More),
         )
     }
 
@@ -121,7 +133,7 @@ private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
             popEnterTransition = { fadeIn(tween(240)) },
             popExitTransition = { fadeOut(tween(160)) },
         ) {
-            composable(Routes.HOME) { HomeScreen(onOpenTask = { nav.navigateTab(Routes.TASKS) }, onNewTask = tasksVm::openForm, onOpenSos = { nav.navigateTab(Routes.SOS) }, onSearch = { nav.navigate(Routes.SEARCH) }, onOpenMap = { nav.navigate(Routes.MAP) }, onOpenDirectory = { nav.navigate(Routes.DIRECTORY) }, canAssign = profile.canAssign, onOpenStats = { nav.navigate(Routes.STATS) }) }
+            composable(Routes.HOME) { HomeScreen(onOpenTask = { tasksVm.openTask(it.id) }, onOpenCategory = openCategory, onNewTask = tasksVm::openForm, onOpenSos = { nav.navigateTab(Routes.SOS) }, onSearch = { nav.navigate(Routes.SEARCH) }, onOpenMap = { nav.navigate(Routes.MAP) }, onOpenDirectory = { nav.navigate(Routes.DIRECTORY) }, canAssign = profile.canAssign, onOpenStats = { nav.navigate(Routes.STATS) }) }
             composable(Routes.TASKS) { TasksScreen(tasksVm, onNewTask = tasksVm::openForm) }
             composable(Routes.CHAT) { ChatListScreen(onOpenRoom = { nav.navigate(Routes.room(it)) }) }
             composable(Routes.ROOM) { ChatRoomScreen(onBack = { nav.popBackStack() }, onCall = { nav.navigate("call/new?members=" + it.joinToString(",")) }) }
@@ -132,15 +144,15 @@ private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
                 )
             }
             composable(Routes.SOS) { SosScreen() }
-            composable(Routes.MORE) { MoreScreen(profile, onSignOut = onSignOut, onOpenSelfTest = { nav.navigate(Routes.TEST) }, onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) }, onOpenDirectory = { nav.navigate(Routes.DIRECTORY) }, onOpenReports = { nav.navigate(Routes.REPORTS) }, onOpenDashboard = { nav.navigate(Routes.DASHBOARD) }, onOpenAudit = { nav.navigate(Routes.AUDIT) }, onOpenMap = { nav.navigate(Routes.MAP) }, onOpenTemplates = { nav.navigate(Routes.TEMPLATES) }, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }, onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenStats = { nav.navigate(Routes.STATS) }, onOpenDistribute = { nav.navigate(Routes.DISTRIBUTE) }) }
+            composable(Routes.MORE) { MoreScreen(profile, onSignOut = { session.signOut() }, unsynced = unsynced, onAskSignOut = session::countUnsynced, onChangePassword = session::changePassword, onOpenSelfTest = { nav.navigate(Routes.TEST) }, onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) }, onOpenDirectory = { nav.navigate(Routes.DIRECTORY) }, onOpenReports = { nav.navigate(Routes.REPORTS) }, onOpenDashboard = { nav.navigate(Routes.DASHBOARD) }, onOpenAudit = { nav.navigate(Routes.AUDIT) }, onOpenMap = { nav.navigate(Routes.MAP) }, onOpenTemplates = { nav.navigate(Routes.TEMPLATES) }, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }, onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenStats = { nav.navigate(Routes.STATS) }, onOpenDistribute = { nav.navigate(Routes.DISTRIBUTE) }) }
             composable(Routes.TRASH) { com.anjaz.app.ui.trash.TrashScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.DOWNLOADS) { com.anjaz.app.downloads.DownloadsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SEARCH) {
                 com.anjaz.app.ui.search.SearchScreen(onBack = { nav.popBackStack() }, onOpen = { h ->
                     when (h.kind) {
                         com.anjaz.app.ui.search.HitKind.MESSAGE -> nav.navigate(Routes.room(h.target))
-                        com.anjaz.app.ui.search.HitKind.TASK -> nav.navigateTab(Routes.TASKS)
-                        com.anjaz.app.ui.search.HitKind.PERSON -> nav.navigate(Routes.ACCOUNTS)
+                        com.anjaz.app.ui.search.HitKind.TASK -> tasksVm.openTask(h.target)
+                        com.anjaz.app.ui.search.HitKind.PERSON -> if (profile.canAssign) nav.navigate(Routes.ACCOUNTS) else nav.navigateTab(Routes.CHAT)
                         else -> nav.navigate(Routes.DIRECTORY)
                     }
                 })
@@ -148,7 +160,7 @@ private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
             composable(Routes.TEMPLATES) { com.anjaz.app.ui.templates.TemplatesScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.MAP) { com.anjaz.app.ui.map.LiveMapScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.AUDIT) { AuditScreen(onBack = { nav.popBackStack() }) }
-            composable(Routes.DASHBOARD) { com.anjaz.app.ui.dashboard.DashboardScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.DASHBOARD) { com.anjaz.app.ui.dashboard.DashboardScreen(onBack = { nav.popBackStack() }, onOpenTask = tasksVm::openTask) }
             composable(Routes.REPORTS) { ReportsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.DIRECTORY) { DirectoryScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.STATS) { com.anjaz.app.ui.stats.StatsScreen(onBack = { nav.popBackStack() }, onManage = { nav.navigate(Routes.DIRECTORY) }, onDistribute = { nav.navigate(Routes.DISTRIBUTE) }) }
@@ -156,7 +168,7 @@ private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
             composable(Routes.ACCOUNTS) { AccountsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.TEST) { SelfTestScreen() }
         }
-        if (route != Routes.TEST && route != Routes.ROOM && route != Routes.ACCOUNTS && route != Routes.DIRECTORY && route != Routes.REPORTS && route != Routes.DASHBOARD && route != Routes.AUDIT && route != Routes.MAP && route != Routes.TEMPLATES && route != Routes.SEARCH && route != Routes.DOWNLOADS && route != Routes.TRASH && route != Routes.STATS && route != Routes.DISTRIBUTE && !route.startsWith("call/")) {
+        if (route in Routes.tabs) {
             GlassNavBar(
                 items, route, { nav.navigateTab(it) },
                 onFab = {
@@ -169,8 +181,10 @@ private fun MainShell(profile: Profile, onSignOut: () -> Unit) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        SnackbarHost(snack, Modifier.align(Alignment.TopCenter))
+        SnackbarHost(snack, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         NewTaskSheet(tasksVm)
+        com.anjaz.app.ui.tasks.TaskDetailHost(tasksVm)
+        com.anjaz.app.ui.components.ApprovalStamp(approved, tasksVm::consumeApproved)
     }
 }
 

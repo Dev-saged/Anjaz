@@ -27,10 +27,19 @@ class SosViewModel @Inject constructor(
     val openCount: StateFlow<Int> = repo.openCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     val message = MutableStateFlow<String?>(null)
 
-    fun send(note: String, lat: Double?, lng: Double?) {
+    val sending = MutableStateFlow(false)
+    /** النداء لا يُلغى بمغادرة الشاشة أثناء تحديد الموقع. */
+    private val urgent = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    fun send(note: String, locate: suspend () -> Pair<Double, Double>?) {
         val p = profile.value ?: return
-        viewModelScope.launch {
-            when (val r = repo.send(p, note, lat, lng)) {
+        if (sending.value) return
+        sending.value = true
+        urgent.launch {
+            val at = runCatching { locate() }.getOrNull()
+            val r = repo.send(p, note, at?.first, at?.second)
+            sending.value = false
+            when (r) {
                 is Outcome.Ok -> { message.value = "أُرسل النداء"; scheduler.kick() }
                 is Outcome.Failure -> message.value = r.reason
             }

@@ -41,10 +41,15 @@ class GeoRepository @Inject constructor(private val db: AnjazDatabase) {
         val q: Query = when (p.roleEnum) {
             Role.CENTRAL -> col
             Role.REGION_MANAGER, Role.REGION_ADMIN -> col.whereEqualTo("regionId", p.regionId)
-            Role.SQUARE_MANAGER -> col.whereEqualTo("regionId", p.regionId).whereEqualTo("squareId", p.squareId)
+            Role.SQUARE_MANAGER -> return p.squareIds.map { presence(col.whereEqualTo("regionId", p.regionId).whereEqualTo("squareId", it)) }
+                .let { flows -> if (flows.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList()) else combine(flows) { parts -> parts.toList().flatten() } }
             Role.FIELD_STAFF -> col.whereEqualTo("userId", p.uid)
         }
-        return docs(q) { _, m ->
+        return presence(q)
+    }
+
+    private fun presence(q: Query): Flow<List<Presence>> =
+        docs(q) { _, m ->
             Presence(
                 userId = m["userId"] as? String ?: return@docs null, name = m["name"] as? String ?: "", role = m["role"] as? String ?: "",
                 lat = (m["lat"] as? Number)?.toDouble() ?: return@docs null, lng = (m["lng"] as? Number)?.toDouble() ?: return@docs null,
@@ -52,7 +57,6 @@ class GeoRepository @Inject constructor(private val db: AnjazDatabase) {
                 squareId = m["squareId"] as? String,
             )
         }.map { list -> list.groupBy { it.userId }.map { e -> e.value.maxBy { it.at } } }
-    }
 
     /** يسجّل الوصول: أقرب نقطة ضمن نصف قطرها يعني «داخل النطاق». الكتابة تُخزَّن محلياً وتصل عند عودة الاتصال. */
     fun checkIn(p: Profile, lat: Double, lng: Double, places: List<Place>, now: Long): Pair<Place?, Boolean> {

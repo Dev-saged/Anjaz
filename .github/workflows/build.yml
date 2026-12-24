@@ -56,6 +56,21 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # لا يصل للمستخدمين بناء كسر اختباراً: المزامنة والصلاحيات ورسم الشاشات
+      - name: Unit tests
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ github.run_number }}
+          path: app/build/reports/tests
+          if-no-files-found: ignore
+
       - name: Build release APK
         if: steps.check.outputs.ready == 'true'
         env:

@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -186,10 +186,11 @@ fun TemplatesScreen(onBack: () -> Unit, vm: TemplatesViewModel = hiltViewModel()
             Box(Modifier.size(48.dp).clip(CircleShape).background(c.emerald).clickable(onClick = vm::openForm).semantics { contentDescription = "مهمة متكررة جديدة" }, contentAlignment = Alignment.Center) { AnjazIcon(AnjazIcons.Plus, c.onEmerald) }
         }
         if (!ui.formOpen) Notice(ui.message, ui.isError, vm::dismiss, Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+        val entrance = com.anjaz.app.ui.components.rememberEntrance()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (items.isEmpty()) item { EmptyState(AnjazIcons.Tasks, "لا توجد مهام متكررة", "أنشئ مهمة يومية أو أسبوعية وتُسلَّم تلقائياً في موعدها") }
-            items(items, key = { it.id }) { t ->
-                AnjazCard(Modifier.fillMaxWidth()) {
+            itemsIndexed(items, key = { _, t -> t.id }) { i, t ->
+                AnjazCard(with(entrance) { Modifier.enter(i) }.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {

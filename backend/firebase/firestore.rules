@@ -10,7 +10,12 @@ service cloud.firestore {
     function inRegion(rid) { return active() && me().regionId == rid; }
     function isRegionLead(rid) { return inRegion(rid) && me().role in ['REGION_MANAGER', 'REGION_ADMIN']; }
     function isRegionManager(rid) { return inRegion(rid) && me().role == 'REGION_MANAGER'; }
-    function isSquareLead(rid, sid) { return inRegion(rid) && me().role == 'SQUARE_MANAGER' && me().squareId == sid; }
+    // مدير المربع يدير مربعه، والمربعات الفرعية التي يكون مربعه رئيسيَّها
+    function parentOf(sid) { return get(/databases/$(db)/documents/squares/$(sid)).data.get('parentId', null); }
+    function isSquareLead(rid, sid) {
+      return inRegion(rid) && me().role == 'SQUARE_MANAGER' && sid is string
+        && (me().squareId == sid || (me().squareId is string && parentOf(sid) == me().squareId));
+    }
     function inSquare(rid, sid) { return inRegion(rid) && me().squareId == sid; }
     function lead(rid, sid) { return isCentral() || isRegionLead(rid) || isSquareLead(rid, sid); }
 
@@ -30,7 +35,7 @@ service cloud.firestore {
         (active() && me().regionId == resource.data.regionId && me().squareId != null && me().squareId == resource.data.squareId) ||
         (active() && me().regionId == resource.data.regionId && (
           me().role in ['REGION_MANAGER', 'REGION_ADMIN'] ||
-          (me().role == 'SQUARE_MANAGER' && me().squareId == resource.data.squareId))));
+          isSquareLead(resource.data.regionId, resource.data.squareId))));
       allow write: if false;
     }
 
@@ -55,13 +60,15 @@ service cloud.firestore {
 
     function families(d) { return !('families' in d) || d.families == null || (d.families is int && d.families >= 0 && d.families <= 100000); }
     match /camps/{cid} {
-      allow read: if isCentral() || isRegionLead(resource.data.regionId) || inSquare(resource.data.regionId, resource.data.squareId);
+      allow read: if isCentral() || isRegionLead(resource.data.regionId) || inSquare(resource.data.regionId, resource.data.squareId)
+        || isSquareLead(resource.data.regionId, resource.data.squareId);
       allow create: if lead(request.resource.data.regionId, request.resource.data.squareId)
         && str(request.resource.data.name, 80) && optStr(request.resource.data, 'phone', 20)
         && optStr(request.resource.data, 'managerName', 80) && families(request.resource.data);
       allow update: if lead(resource.data.regionId, resource.data.squareId)
         && (unchanged(['regionId', 'squareId']) || isCentral()
-            || (isRegionManager(resource.data.regionId) && request.resource.data.regionId == resource.data.regionId))
+            || (request.resource.data.regionId == resource.data.regionId
+              && (isRegionManager(resource.data.regionId) || isSquareLead(resource.data.regionId, request.resource.data.squareId))))
         && str(request.resource.data.name, 80) && families(request.resource.data);
       allow delete: if lead(resource.data.regionId, resource.data.squareId) && resource.data.deletedAt is number;
     }

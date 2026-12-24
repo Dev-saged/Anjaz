@@ -19,7 +19,7 @@ object DashboardBuilder {
             when (role) {
                 Role.CENTRAL -> true
                 Role.REGION_MANAGER, Role.REGION_ADMIN -> it.regionId == p.regionId
-                Role.SQUARE_MANAGER -> it.squareId == p.squareId
+                Role.SQUARE_MANAGER -> p.leadsSquare(it.squareId)
                 Role.FIELD_STAFF -> it.assigneeId == p.uid
             }
         }

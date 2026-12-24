@@ -34,10 +34,18 @@ class MainActivity : FragmentActivity() {
         const val ACTION_INSTALL_UPDATE = "com.anjaz.app.INSTALL_UPDATE"
     }
 
+    /** الأوراق والحوارات نوافذ مستقلة لا ترث حدّ الخط من الثيم؛ ضبطه هنا يشملها كلها. */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val scale = newBase.resources.configuration.fontScale
+        val safe = scale.coerceIn(com.anjaz.app.ui.theme.MIN_FONT_SCALE, com.anjaz.app.ui.theme.MAX_FONT_SCALE)
+        if (safe != scale) applyOverrideConfiguration(android.content.res.Configuration().apply { fontScale = safe })
+        super.attachBaseContext(newBase)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        DeepLink.pending.value = intent?.getStringExtra("route")
+        if (savedInstanceState == null) DeepLink.pending.value = DeepLink.from(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -72,7 +80,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        DeepLink.pending.value = intent.getStringExtra("route")
+        setIntent(intent)
+        DeepLink.pending.value = DeepLink.from(intent)
         handleUpdateIntent(intent)
     }
 }

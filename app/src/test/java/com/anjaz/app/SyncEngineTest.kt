@@ -54,8 +54,13 @@ private class FakeRemote : RemoteStore {
     }
 
     override suspend fun appendEvent(event: TaskEventEntity) { events += event.id }
+    val landed = mutableSetOf<String>()
+    val fields = mutableMapOf<String, Any?>()
+    var usersFlow: Flow<List<UserEntity>> = emptyFlow()
+    override suspend fun exists(path: String) = path in landed
+    override suspend fun field(path: String, name: String) = fields["$path#$name"]
     override fun tasks(profile: Profile): Flow<List<TaskEntity>> = emptyFlow()
-    override fun users(profile: Profile): Flow<List<UserEntity>> = emptyFlow()
+    override fun users(profile: Profile): Flow<List<UserEntity>> = usersFlow
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -176,5 +181,64 @@ class SyncEngineTest {
         val t = TaskEntity("r1", null, "بعيدة", "", "u9", "A", "A1", "u2", "HIGH", "NEW", null, 1, 1, false)
         engine.applyTasks(listOf(t))
         assertEquals("بعيدة", db.tasks().byId("r1")!!.title)
+    }
+
+    private suspend fun newTask(): String =
+        (repo.create(mapOf("title" to "توزيع", "description" to "", "priority" to "NORMAL"), "u1") as Outcome.Ok).value
+
+    @Test fun lostAckIsNotReportedAsRejection() = runBlocking {
+        val id = newTask()
+        remote.denyTaskId = id; remote.landed += "tasks/$id"
+        assertEquals(1, engine.pushPending().sent)
+        assertEquals(0, db.outbox().observeNeedsAttention().first())
+        assertEquals("الحدث الذي لم يصل يُكمَل", 1, remote.events.size)
+    }
+
+    @Test fun realDenialStillNeedsAttentionAndDiscardHealsLocalCopy() = runBlocking {
+        val id = newTask()
+        engine.pushPending()
+        now = 2_000L
+        repo.transition(id, TaskStatus.IN_PROGRESS, "u1")
+        remote.denyTaskId = id; remote.fields["tasks/$id#status"] = "CANCELLED"
+        engine.pushPending()
+        assertEquals(1, db.outbox().observeNeedsAttention().first())
+        engine.discard(db.outbox().observeOpen().first().single().idempotencyKey)
+        engine.applyTasks(listOf(db.tasks().byId(id)!!.copy(status = "CANCELLED", updatedAt = 1_500L)))
+        assertEquals("CANCELLED", db.tasks().byId(id)!!.status)
+    }
+
+    @Test fun discardingUnsentTaskRemovesIt() = runBlocking {
+        val id = newTask()
+        remote.denyTaskId = id
+        engine.pushPending()
+        engine.discard(db.outbox().observeOpen().first().single().idempotencyKey)
+        assertEquals(null, db.tasks().byId(id))
+    }
+
+    @Test fun suspendedAccountIsRevokedAndListenerSurvivesErrors() = runBlocking {
+        val me = Profile("u1", "u1", "سامي", "FIELD_STAFF", "R1", "S1")
+        var tries = 0
+        remote.usersFlow = kotlinx.coroutines.flow.flow {
+            if (tries++ == 0) throw IOException("انقطاع")
+            emit(listOf(UserEntity("u1", "u1", "سامي", "FIELD_STAFF", "R1", "S1", false, 5)))
+        }
+        val jobs = engine.listen(this, me)
+        kotlinx.coroutines.withTimeout(8_000) { engine.revoked.first { it == "u1" } }
+        jobs.forEach { it.cancel() }
+    }
+
+    @Test fun unsentDeletionKeepsMessageDeleted() = runBlocking {
+        val m = com.anjaz.app.data.db.MessageEntity("m1", "r1", "u1", "text", "سر", 5, "u1", "SENT")
+        db.chat().insertMessage(m); db.chat().markUnsent("m1")
+        engine.applyMessages(listOf(m))
+        assertEquals("deleted", db.chat().messageById("m1")!!.type)
+    }
+
+    @Test fun parentSquareManagerCoversSubSquares() {
+        val p = Profile("q", "q", "مدير", "SQUARE_MANAGER", "R1", "S1", subSquares = listOf("S1a"))
+        assertTrue(p.leadsSquare("S1a") && p.leadsSquare("S1") && !p.leadsSquare("S2"))
+        assertFalse(p.copy(role = "FIELD_STAFF").leadsSquare("S1a"))
+        val sub = UserEntity("x", "x", "س", "SQUARE_MANAGER", "R1", "S1a", true, 1)
+        assertTrue(repo.canAssignTo(p, sub) && !repo.canAssignTo(p, sub.copy(squareId = "S2")))
     }
 }

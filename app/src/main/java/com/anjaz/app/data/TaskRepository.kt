@@ -142,7 +142,8 @@ class TaskRepository @Inject constructor(
     fun canAssignTo(actor: Profile, u: com.anjaz.app.data.db.UserEntity): Boolean = u.id != actor.uid && u.active && !u.deleted && when (actor.roleEnum) {
         Role.CENTRAL -> u.role != Role.CENTRAL.name
         Role.REGION_MANAGER, Role.REGION_ADMIN -> u.regionId == actor.regionId && u.role in setOf(Role.SQUARE_MANAGER.name, Role.FIELD_STAFF.name, Role.REGION_ADMIN.name)
-        Role.SQUARE_MANAGER -> u.squareId == actor.squareId && u.regionId == actor.regionId && u.role == Role.FIELD_STAFF.name
+        Role.SQUARE_MANAGER -> actor.leadsSquare(u.squareId) && u.regionId == actor.regionId &&
+            (u.role == Role.FIELD_STAFF.name || (u.role == Role.SQUARE_MANAGER.name && u.squareId != actor.squareId))
         Role.FIELD_STAFF -> false
     }
 

@@ -205,3 +205,32 @@ test('الدليل: المنطقة والمربعات والمخيمات', async
   await assertSucceeds(setDoc(doc(db('smA1'), 'camps', 'c2'), { regionId: 'A', squareId: 'A1', name: 'ن' }));
   await assertFails(setDoc(doc(db('smA1'), 'camps', 'c3'), { regionId: 'A', squareId: 'A2', name: 'ن' }));
 });
+
+test('المربعات الفرعية: مدير المربع الرئيسي يديرها دون غيرها', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, 'squares', 'A1'), { regionId: 'A', name: 'رئيسي', parentId: null });
+    await setDoc(doc(d, 'squares', 'A2'), { regionId: 'A', name: 'مستقل' });
+    await setDoc(doc(d, 'squares', 'A1x'), { regionId: 'A', name: 'فرعي', parentId: 'A1' });
+    await setDoc(doc(d, 'users', 'subStaff'), { role: 'FIELD_STAFF', regionId: 'A', squareId: 'A1x', active: true });
+    await setDoc(doc(d, 'users', 'subSm'), { role: 'SQUARE_MANAGER', regionId: 'A', squareId: 'A1x', active: true });
+    await setDoc(doc(d, 'tasks', 'sub'), task({ squareId: 'A1x', assigneeId: null, createdBy: 'rmA' }));
+    await setDoc(doc(d, 'camps', 'cx'), { regionId: 'A', squareId: 'A1x', name: 'مخيم' });
+    await setDoc(doc(d, 'sos', 'sx'), { senderId: 'subStaff', regionId: 'A', squareId: 'A1x', status: 'OPEN' });
+  });
+  const sm = db('smA1');
+  const inSq = (c, s) => query(collection(sm, c), where('regionId', '==', 'A'), where('squareId', '==', s));
+  await assertSucceeds(getDoc(doc(sm, 'tasks', 'sub')));
+  for (const c of ['tasks', 'camps', 'sos', 'users']) {
+    await assertSucceeds(getDocs(inSq(c, 'A1x')));
+    await assertSucceeds(getDocs(inSq(c, 'A1')));
+    await assertFails(getDocs(inSq(c, 'A2')));
+  }
+  await assertSucceeds(setDoc(doc(sm, 'tasks', 'n1'), task({ squareId: 'A1x', assigneeId: null })));
+  await assertSucceeds(updateDoc(doc(sm, 'sos', 'sx'), { status: 'ACK', ackBy: 'smA1', updatedAt: 2 }));
+  await assertSucceeds(updateDoc(doc(sm, 'camps', 'cx'), { squareId: 'A1', updatedAt: 2 }));
+  await assertFails(updateDoc(doc(sm, 'camps', 'cx'), { squareId: 'A2', updatedAt: 3 }));
+  // الفرعي لا يدير الرئيسي
+  await assertFails(getDocs(query(collection(db('subSm'), 'tasks'), where('regionId', '==', 'A'), where('squareId', '==', 'A1'))));
+  await assertFails(updateDoc(doc(db('subSm'), 'tasks', 't1'), { status: 'CANCELLED', updatedAt: 2 }));
+});

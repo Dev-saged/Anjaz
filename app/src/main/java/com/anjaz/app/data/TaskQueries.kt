@@ -14,4 +14,5 @@ class TaskQueries @Inject constructor(private val db: AnjazDatabase, private val
     fun team(): Flow<List<com.anjaz.app.data.db.UserEntity>> = db.directory().observeTeam()
     fun people(): Flow<List<com.anjaz.app.data.db.UserEntity>> = db.contacts().observeContacts("")
     fun now(): Long = clock.now()
+    fun minutes(): Flow<Long> = com.anjaz.app.core.minutes(clock)
 }

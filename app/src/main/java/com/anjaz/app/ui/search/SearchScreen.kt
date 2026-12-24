@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -88,7 +88,8 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Hit) -> Unit, vm: SearchViewModel 
     val c = Anjaz.colors
     val q by vm.query.collectAsStateWithLifecycle()
     val hits by vm.hits.collectAsStateWithLifecycle()
-    val focus = FocusRequester()
+    val focus = androidx.compose.runtime.remember { FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(Modifier.fillMaxSize().background(c.surface).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack).semantics { contentDescription = "رجوع" }, contentAlignment = Alignment.Center) { AnjazIcon(AnjazIcons.Back, c.ink) }
@@ -96,16 +97,17 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Hit) -> Unit, vm: SearchViewModel 
         }
         OutlinedTextField(
             value = q, onValueChange = { vm.query.value = it.take(60) }, singleLine = true,
-            placeholder = { Text("مهمة، شخص، ساحة، مخيم، رسالة…") },
+            placeholder = { Text("مهمة، شخص، مربع، مخيم، رسالة…") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).focusRequester(focus),
         )
+        val entrance = com.anjaz.app.ui.components.rememberEntrance()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (hits.isEmpty()) item {
                 if (q.trim().length < 2) EmptyState(AnjazIcons.Search, "ابحث في كل شيء", "اكتب حرفين على الأقل")
                 else EmptyState(AnjazIcons.Search, "لا نتائج", "جرّب كلمة أخرى")
             }
-            items(hits, key = { it.key }) { h ->
-                AnjazCard(Modifier.fillMaxWidth().clickable { onOpen(h) }) {
+            itemsIndexed(hits, key = { _, h -> h.key }) { i, h ->
+                AnjazCard(with(entrance) { Modifier.enter(i) }.fillMaxWidth(), onClick = { onOpen(h) }) {
                     Column(Modifier.heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
                         Text(label(h.kind), color = c.mute, style = MaterialTheme.typography.labelSmall)
                         Text(h.title, color = c.ink, style = MaterialTheme.typography.titleMedium, maxLines = 2)
@@ -121,6 +123,6 @@ private fun label(k: HitKind) = when (k) {
     HitKind.TASK -> "مهمة"
     HitKind.MESSAGE -> "محادثة"
     HitKind.PERSON -> "شخص"
-    HitKind.SQUARE -> "ساحة"
+    HitKind.SQUARE -> "مربع"
     HitKind.CAMP -> "مخيم"
 }

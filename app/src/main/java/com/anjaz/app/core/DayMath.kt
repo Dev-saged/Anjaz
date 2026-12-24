@@ -28,7 +28,7 @@ object DayMath {
 
     fun dueLabel(deadline: Long?, now: Long): String? {
         if (deadline == null) return null
-        val diff = (startOfDay(deadline) - startOfDay(now)) / DAY_MS
+        val diff = -daysAgo(deadline, now)
         val day = when {
             diff == 0L -> "اليوم"
             diff == 1L -> "غداً"
@@ -37,6 +37,23 @@ object DayMath {
         }
         return "$day ${time(deadline)}"
     }
+
+    /** ختم مختصر للمحادثات: الساعة اليوم، ثم أمس، ثم اسم اليوم، ثم التاريخ. */
+    fun stamp(ms: Long, now: Long): String = when (daysAgo(ms, now)) {
+        in Long.MIN_VALUE..0L -> time(ms)
+        1L -> "أمس"
+        in 2L..6L -> weekday(ms)
+        else -> SimpleDateFormat("d MMM", arLatinDigits).format(Date(ms))
+    }
+
+    fun dayTitle(ms: Long, now: Long): String = when (daysAgo(ms, now)) {
+        in Long.MIN_VALUE..0L -> "اليوم"
+        1L -> "أمس"
+        else -> SimpleDateFormat("EEEE d MMMM", arLatinDigits).format(Date(ms))
+    }
+
+    /** بفارق الأيام التقويمية؛ التقريب يحتمل ساعة التوقيت الصيفي. */
+    private fun daysAgo(ms: Long, now: Long): Long = Math.round((startOfDay(now) - startOfDay(ms)) / DAY_MS.toDouble())
 
     private const val DAY_MS = 86_400_000L
 }

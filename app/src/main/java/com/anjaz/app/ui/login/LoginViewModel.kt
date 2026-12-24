@@ -42,13 +42,27 @@ class AppSessionViewModel @Inject constructor(private val auth: AuthRepository) 
         }
     }
 
-    fun signOut() { viewModelScope.launch { auth.signOut() } }
+    val unsynced = MutableStateFlow(0)
+
+    fun countUnsynced() { viewModelScope.launch { unsynced.value = auth.unsynced() } }
+
+    suspend fun changePassword(current: String, new: String) = auth.changePassword(current, new)
+
+    val leaving = MutableStateFlow(false)
+
+    fun signOut() {
+        if (leaving.value) return
+        leaving.value = true
+        viewModelScope.launch { try { auth.signOut() } finally { leaving.value = false } }
+    }
 }
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(private val auth: AuthRepository) : ViewModel() {
     private val _ui = MutableStateFlow(LoginUiState())
     val ui: StateFlow<LoginUiState> = _ui
+
+    init { viewModelScope.launch { auth.notice.collect { n -> if (n != null) _ui.update { it.copy(error = n) } } } }
 
     fun username(v: String) = _ui.update { it.copy(username = v.take(80), error = null) }
     fun password(v: String) = _ui.update { it.copy(password = v.take(128), error = null) }

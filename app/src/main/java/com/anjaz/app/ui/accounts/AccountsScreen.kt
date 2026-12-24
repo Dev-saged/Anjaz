@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -61,6 +61,10 @@ fun AccountsScreen(onBack: () -> Unit, vm: AccountsViewModel = hiltViewModel()) 
     val ui by vm.ui.collectAsStateWithLifecycle()
     val users by vm.users.collectAsStateWithLifecycle()
     val schema by vm.schema.collectAsStateWithLifecycle()
+    var managing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var query by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    val shown = query.trim().let { q -> if (q.isEmpty()) users else users.filter { it.displayName.contains(q, true) || it.username.contains(q, true) || Role.label(it.role).contains(q) } }
+    val entrance = com.anjaz.app.ui.components.rememberEntrance()
     Column(Modifier.fillMaxSize().background(c.surface).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack).semantics { contentDescription = "رجوع" }, contentAlignment = Alignment.Center) {
@@ -74,26 +78,43 @@ fun AccountsScreen(onBack: () -> Unit, vm: AccountsViewModel = hiltViewModel()) 
         if (!ui.formOpen) Notice(ui.message, ui.isError, vm::dismissMessage, Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (users.isEmpty()) item { EmptyState(AnjazIcons.User, "لا توجد حسابات بعد", "الحسابات التي تنشئها ضمن نطاقك تظهر هنا") }
-            items(users, key = { it.id }) { u ->
-                AnjazCard(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(u.displayName, color = c.ink, style = MaterialTheme.typography.titleMedium)
-                                Text(Role.entries.firstOrNull { it.name == u.role }?.label.orEmpty() + " · " + ltr(u.username), color = c.mute, style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (!u.active) Tag("معطّل", Tone.Danger)
+            if (users.size > 6) item {
+                androidx.compose.material3.OutlinedTextField(
+                    query, { query = it.take(40) }, singleLine = true, placeholder = { Text("ابحث باسم أو دور أو اسم دخول") },
+                    leadingIcon = { AnjazIcon(AnjazIcons.Search, c.mute, 20.dp) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (users.isNotEmpty() && shown.isEmpty()) item { EmptyState(AnjazIcons.Search, "لا نتائج", "جرّب كلمة أخرى") }
+            itemsIndexed(shown, key = { _, u -> u.id }) { i, u ->
+                AnjazCard(with(entrance) { Modifier.animateItem().enter(i) }.fillMaxWidth(), onClick = { managing = u.id }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.anjaz.app.ui.components.Avatar(u.displayName)
+                        Column(Modifier.weight(1f)) {
+                            Text(u.displayName, color = c.ink, style = MaterialTheme.typography.titleMedium)
+                            Text(Role.label(u.role) + " · " + ltr(u.username), color = c.mute, style = MaterialTheme.typography.bodySmall)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QuietButton("إعادة ضبط كلمة المرور", Modifier.weight(1f)) { vm.reset(u) }
-                            QuietButton(if (u.active) "تعطيل" else "تفعيل", Modifier.weight(0.6f)) { vm.toggle(u) }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QuietButton("تعديل البيانات", Modifier.weight(1f)) { vm.openEdit(u) }
-                            QuietButton("حذف", Modifier.weight(0.6f)) { vm.askDelete(u) }
-                        }
+                        if (!u.active) Tag("معطّل", Tone.Danger)
+                        AnjazIcon(AnjazIcons.Edit, c.mute, 20.dp, "إدارة الحساب")
                     }
                 }
+            }
+        }
+    }
+    users.firstOrNull { it.id == managing }?.let { u ->
+        ModalBottomSheet(onDismissRequest = { managing = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.anjaz.app.ui.components.Avatar(u.displayName, 56.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(u.displayName, color = c.ink, style = MaterialTheme.typography.titleLarge)
+                        Text(Role.label(u.role) + " · " + ltr(u.username), color = c.mute, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!u.active) Tag("معطّل", Tone.Danger)
+                }
+                PrimaryButton("تعديل البيانات", { managing = null; vm.openEdit(u) })
+                QuietButton("إعادة ضبط كلمة المرور") { managing = null; vm.reset(u) }
+                QuietButton(if (u.active) "تعطيل الحساب مؤقتاً" else "تفعيل الحساب") { managing = null; vm.toggle(u) }
+                QuietButton("حذف الحساب") { managing = null; vm.askDelete(u) }
             }
         }
     }
@@ -182,7 +203,7 @@ private fun PasswordField(value: String, error: String?, onChange: (String) -> U
                 value = value, onValueChange = onChange, singleLine = true, isError = error != null,
                 visualTransformation = if (shown) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 trailingIcon = {
-                    Text(if (shown) "إخفاء" else "إظهار", color = c.navy, style = MaterialTheme.typography.labelMedium,
+                    Text(if (shown) "إخفاء" else "إظهار", color = c.title, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.heightIn(min = 44.dp).clickable { shown = !shown }.padding(horizontal = 10.dp, vertical = 12.dp))
                 },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false),
@@ -192,7 +213,7 @@ private fun PasswordField(value: String, error: String?, onChange: (String) -> U
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(error ?: "أي كلمة مرور تناسبك، قصيرة أو طويلة.", color = if (error != null) c.redDeep else c.mute, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            Text("توليد", color = c.navy, style = MaterialTheme.typography.labelLarge,
+            Text("توليد", color = c.title, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.heightIn(min = 44.dp).clickable(onClick = onGenerate).padding(horizontal = 12.dp, vertical = 12.dp))
         }
     }

@@ -32,6 +32,9 @@ interface RemoteStore {
     suspend fun createRegion(region: com.anjaz.app.data.db.RegionEntity) = Unit
     suspend fun createSquare(square: com.anjaz.app.data.db.SquareEntity) = Unit
     suspend fun createCamp(camp: com.anjaz.app.data.db.CampEntity) = Unit
+    /** قراءة من الخادم مباشرة للتحقق من كتابة ضاع تأكيدها. */
+    suspend fun exists(path: String): Boolean = false
+    suspend fun field(path: String, name: String): Any? = null
     fun regions(profile: Profile): Flow<List<com.anjaz.app.data.db.RegionEntity>> = kotlinx.coroutines.flow.emptyFlow()
     fun squares(profile: Profile): Flow<List<com.anjaz.app.data.db.SquareEntity>> = kotlinx.coroutines.flow.emptyFlow()
     fun camps(profile: Profile): Flow<List<com.anjaz.app.data.db.CampEntity>> = kotlinx.coroutines.flow.emptyFlow()
